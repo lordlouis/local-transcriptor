@@ -67,7 +67,7 @@ The first time you open Local Transcriptor, a wizard:
 3. shows the detected LLMs so you can pick one,
 4. offers to create the global shortcuts and autostart for your user.
 
-Speaker identification is optional and installs CPU torch (~700 MB):
+Speaker identification is optional and installs CPU torch and torchaudio (~700 MB):
 
 ```bash
 local-transcriptor setup --diarization
@@ -94,7 +94,7 @@ To uninstall, run `sudo apt remove local-transcriptor` or `./uninstall.sh [--pur
 | PipeWire/PulseAudio (`pactl`, `parec`) | `pulseaudio-utils` |
 | Notifications / clipboard | `libnotify-bin`, `wl-clipboard` |
 | Tray icon on GNOME | `gnome-shell-extension-appindicator` (enabled) |
-| Typing the dictation | `ydotool` (service running) or [dotool](https://git.sr.ht/~geb/dotool) with access to `/dev/uinput` |
+| Typing the dictation | [dotool](https://git.sr.ht/~geb/dotool) with access to `/dev/uinput` (types accents with your layout; build it from source), or `ydotool` with its service running (plain ASCII only: text with accents goes to the clipboard) |
 | Intel NPU (optional) | [linux-npu-driver](https://github.com/intel/linux-npu-driver), and your user in the `render` group |
 | An LLM (optional) | [Goose](https://block.github.io/goose), [Ollama](https://ollama.com), LM Studio, llama.cpp… |
 
@@ -106,7 +106,7 @@ To uninstall, run `sudo apt remove local-transcriptor` or `./uninstall.sh [--pur
 local-transcriptor --show                # open the window
 local-transcriptor doctor                # diagnostics
 local-transcriptor llm                   # detected LLM backends, providers and models
-local-transcriptor setup [--model ID] [--model-path PATH] [--diarization] [--shortcuts] [--autostart]
+local-transcriptor setup [--model ID] [--model-path PATH] [--diarization [--ecapa-path PATH]] [--shortcuts] [--autostart]
                          [--replace-legacy] [--llm BACKEND] [--llm-provider P] [--llm-model M] [--language en|es]
 local-transcriptor models                # Whisper model catalog
 local-transcriptor mic-watch             # test microphone-off detection

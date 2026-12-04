@@ -106,8 +106,12 @@ def run_checks(cfg: AppConfig | None = None) -> list[Check]:
         tool = ("ydotool", os.path.exists(sock) or os.path.exists("/tmp/.ydotool_socket"),
                 _("systemctl --user enable --now ydotool  (or the ydotoold service)"))
     if tool:
-        c.append(Check(dsk, _("Type text ({tool})", tool=tool[0]), OK if tool[1] else WARN,
-                       "" if tool[1] else _("no permission / service stopped"), tool[2]))
+        detail = "" if tool[1] else _("no permission / service stopped")
+        fix = tool[2]
+        if tool[0] == "ydotool" and tool[1]:
+            detail = _("text with accents or ñ is copied to the clipboard instead")
+            fix = _("to type it, build dotool: {url}", url="https://git.sr.ht/~geb/dotool")
+        c.append(Check(dsk, _("Type text ({tool})", tool=tool[0]), OK if tool[1] else WARN, detail, fix))
     else:
         c.append(Check(dsk, _("Type text"), WARN, _("dictation will only be copied to the clipboard"),
                        _apt("ydotool") + "  ·  " + _("or build dotool: {url}", url="https://git.sr.ht/~geb/dotool")))

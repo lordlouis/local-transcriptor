@@ -52,7 +52,9 @@ def type_text(text: str, xkb_layout: str = "", xkb_variant: str = "") -> bool:
             return True
         except (subprocess.SubprocessError, OSError):
             pass
-    if shutil.which("ydotool"):
+    # ydotool maps characters to US keycodes: accents, ñ, ¿ come out wrong or are dropped.
+    # Without dotool, non-ASCII text goes to the clipboard instead (see deliver()).
+    if shutil.which("ydotool") and text.isascii():
         try:
             subprocess.run(["ydotool", "type", "--", text], timeout=60, check=True)
             return True

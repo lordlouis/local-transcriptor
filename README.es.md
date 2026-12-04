@@ -67,7 +67,7 @@ La primera vez que abres Local Transcriptor, un asistente:
 3. muestra los LLM detectados para que elijas uno,
 4. ofrece crear los atajos globales y el autoarranque de tu usuario.
 
-La identificación de hablantes es opcional e instala torch para CPU (~700 MB):
+La identificación de hablantes es opcional e instala torch y torchaudio para CPU (~700 MB):
 
 ```bash
 local-transcriptor setup --diarization
@@ -94,7 +94,7 @@ Para desinstalar: `sudo apt remove local-transcriptor` o `./uninstall.sh [--purg
 | PipeWire/PulseAudio (`pactl`, `parec`) | `pulseaudio-utils` |
 | Notificaciones / portapapeles | `libnotify-bin`, `wl-clipboard` |
 | Icono de bandeja en GNOME | `gnome-shell-extension-appindicator` (activada) |
-| Escribir el dictado | `ydotool` (servicio activo) o [dotool](https://git.sr.ht/~geb/dotool) con acceso a `/dev/uinput` |
+| Escribir el dictado | [dotool](https://git.sr.ht/~geb/dotool) con acceso a `/dev/uinput` (escribe tildes y ñ con tu distribución; se compila desde el código), o `ydotool` con su servicio activo (solo ASCII: el texto con tildes se copia al portapapeles) |
 | NPU Intel (opcional) | [linux-npu-driver](https://github.com/intel/linux-npu-driver) y tu usuario en el grupo `render` |
 | Un LLM (opcional) | [Goose](https://block.github.io/goose), [Ollama](https://ollama.com), LM Studio, llama.cpp… |
 
@@ -106,7 +106,7 @@ Para desinstalar: `sudo apt remove local-transcriptor` o `./uninstall.sh [--purg
 local-transcriptor --show                # abrir la ventana
 local-transcriptor doctor                # diagnóstico
 local-transcriptor llm                   # sistemas LLM, proveedores y modelos detectados
-local-transcriptor setup [--model ID] [--model-path RUTA] [--diarization] [--shortcuts] [--autostart]
+local-transcriptor setup [--model ID] [--model-path RUTA] [--diarization [--ecapa-path RUTA]] [--shortcuts] [--autostart]
                          [--replace-legacy] [--llm SISTEMA] [--llm-provider P] [--llm-model M] [--language en|es]
 local-transcriptor models                # catálogo de modelos Whisper
 local-transcriptor mic-watch             # probar la detección de micrófono apagado

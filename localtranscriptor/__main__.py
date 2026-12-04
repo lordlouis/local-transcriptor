@@ -54,6 +54,7 @@ def main() -> int:
     s.add_argument("--model", help=_("catalog id (local-transcriptor models)"))
     s.add_argument("--model-path", help=_("use an existing OpenVINO model at this path"))
     s.add_argument("--diarization", action="store_true", help=_("install CPU torch + speechbrain and fetch ECAPA"))
+    s.add_argument("--ecapa-path", help=_("use an existing ECAPA model folder (with --diarization)"))
     s.add_argument("--shortcuts", action="store_true", help=_("create GNOME global shortcuts"))
     s.add_argument("--dictate-key", default="<Super><Alt>d")
     s.add_argument("--meeting-key", default="<Super><Alt>r")
@@ -178,16 +179,24 @@ def setup(a) -> int:
     if a.diarization:
         import importlib.util
 
-        if importlib.util.find_spec("torch") is None:
-            if _pip_install(["torch"], ["--index-url", TORCH_CPU_INDEX]) != 0:
+        # torch and torchaudio come together from the CPU index; otherwise speechbrain
+        # pulls torchaudio from PyPI, which can drag in a CUDA build of torch (~2 GB).
+        if a.ecapa_path:
+            cfg.diarization.model_dir = str(Path(a.ecapa_path).expanduser())
+        missing = [m for m in ("torch", "torchaudio") if importlib.util.find_spec(m) is None]
+        if missing:
+            if _pip_install(["torch", "torchaudio"], ["--index-url", TORCH_CPU_INDEX]) != 0:
                 return 1
         if _pip_install(["speechbrain>=1.0", "scipy"]) != 0:
             return 1
-        print(_("Downloading the ECAPA speaker identification model…"))
-        subprocess.check_call([sys.executable, "-c",
-                               "import sys; from speechbrain.inference.speaker import EncoderClassifier as E;"
-                               "E.from_hparams(source='speechbrain/spkrec-ecapa-voxceleb', savedir=sys.argv[1])",
-                               str(cfg.ecapa_path)])
+        if (cfg.ecapa_path / "embedding_model.ckpt").exists():
+            print(_("ECAPA model: {path} ✔", path=cfg.ecapa_path))
+        else:
+            print(_("Downloading the ECAPA speaker identification model…"))
+            subprocess.check_call([sys.executable, "-c",
+                                   "import sys; from speechbrain.inference.speaker import EncoderClassifier as E;"
+                                   "E.from_hparams(source='speechbrain/spkrec-ecapa-voxceleb', savedir=sys.argv[1])",
+                                   str(cfg.ecapa_path)])
         cfg.diarization.enabled = True
         cfg.save()
 

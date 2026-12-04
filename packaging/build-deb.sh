@@ -31,7 +31,10 @@ mkdir -p "$STAGE/DEBIAN" "$STAGE/opt/local-transcriptor/wheels" "$STAGE/usr/bin"
 echo "==> Building wheel"
 "$PY" -m pip wheel --no-deps --no-build-isolation -q -w "$STAGE/opt/local-transcriptor/wheels" "$ROOT" 2>/dev/null \
   || "$PY" -m pip wheel --no-deps -q -w "$STAGE/opt/local-transcriptor/wheels" "$ROOT"
-WHEEL="$(basename "$(ls "$STAGE"/opt/local-transcriptor/wheels/local-transcriptor-*.whl)")"
+# setuptools normalizes the dash in the project name to an underscore
+WHEEL_PATH="$(ls "$STAGE"/opt/local-transcriptor/wheels/local[_-]transcriptor-*.whl 2>/dev/null | head -n1)"
+[[ -n "$WHEEL_PATH" ]] || { echo "error: no wheel was built" >&2; exit 1; }
+WHEEL="$(basename "$WHEEL_PATH")"
 
 install -m755 "$ROOT/packaging/bin/local-transcriptor" "$STAGE/usr/bin/local-transcriptor"
 install -m755 "$ROOT/packaging/bin/local-transcriptor-ctl" "$STAGE/usr/bin/local-transcriptor-ctl"
