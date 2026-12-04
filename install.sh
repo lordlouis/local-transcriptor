@@ -23,7 +23,7 @@ while [[ $# -gt 0 ]]; do
     --no-autostart) AUTOSTART=0; shift ;;
     --no-keys) KEYS=0; shift ;;
     --diarization|--replace-legacy|--no-download) SETUP_ARGS+=("$1"); shift ;;
-    --model|--model-path|--dictate-key|--meeting-key|--llm|--llm-provider|--llm-model|--language)
+    --model|--model-path|--ecapa-path|--dictate-key|--meeting-key|--llm|--llm-provider|--llm-model|--language)
       SETUP_ARGS+=("$1" "$2"); shift 2 ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1"; exit 2 ;;
@@ -73,6 +73,8 @@ case ":$PATH:" in *":$BIN:"*) ;; *) echo "Add $BIN to your PATH (e.g. in ~/.prof
 
 # --- Models, extras, LLM, shortcuts and autostart ------------------------------
 say "Configuring (models, LLM, shortcuts, autostart)…"
+# install.sh is a full install: fetch Whisper unless --no-download or --model-path was given
+[[ " ${SETUP_ARGS[*]} " == *" --no-download "* ]] || SETUP_ARGS+=(--download)
 PATH="$BIN:$PATH" "$VENV/bin/local-transcriptor" setup "${SETUP_ARGS[@]}"
 
 say "Diagnostics:"

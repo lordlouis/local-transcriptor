@@ -162,6 +162,10 @@ ES.update({
     "Downloading {repo} (~{size} MB) to {path}": "Descargando {repo} (~{size} MB) en {path}",
     "done": "listo",
     "(not downloaded)": "(sin descargar)",
+    "→ local-transcriptor setup --download, or --model-path FOLDER to use a copy you have":
+        "→ local-transcriptor setup --download, o --model-path CARPETA para usar una copia que ya tengas",
+    "download the Whisper model if it is missing, even when other options are given":
+        "descarga el modelo Whisper si falta, aunque se den otras opciones",
     "Whisper model: {path} {state}": "Modelo Whisper: {path} {state}",
     "Downloading the ECAPA speaker identification model…": "Descargando modelo ECAPA de identificación de hablantes…",
     "ECAPA model: {path} ✔": "Modelo ECAPA: {path} ✔",

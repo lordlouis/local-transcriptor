@@ -53,7 +53,7 @@ En la ventana principal cambias sistema, proveedor y modelo cuando quieras. Los 
 Descarga el `.deb` de [Releases](https://github.com/lordlouis/local-transcriptor/releases) y ejecuta:
 
 ```bash
-sudo apt install ./local-transcriptor_0.1.0_amd64.deb
+sudo apt install ./local-transcriptor_0.1.1_amd64.deb
 ```
 
 El paquete instala la app en `/opt/local-transcriptor`. Después crea su entorno Python
@@ -67,10 +67,11 @@ La primera vez que abres Local Transcriptor, un asistente:
 3. muestra los LLM detectados para que elijas uno,
 4. ofrece crear los atajos globales y el autoarranque de tu usuario.
 
-La identificación de hablantes es opcional e instala torch y torchaudio para CPU (~700 MB):
+La identificación de hablantes es opcional e instala torch y torchaudio para CPU (~1,2 GB). Sólo
+hace eso: no descarga Whisper. Con `--ecapa-path` reutilizas un modelo ECAPA que ya tengas.
 
 ```bash
-local-transcriptor setup --diarization
+local-transcriptor setup --diarization [--ecapa-path ~/modelos/ecapa-voxceleb]
 ```
 
 ### Opción B: desde el código fuente (sin sudo)
@@ -106,7 +107,7 @@ Para desinstalar: `sudo apt remove local-transcriptor` o `./uninstall.sh [--purg
 local-transcriptor --show                # abrir la ventana
 local-transcriptor doctor                # diagnóstico
 local-transcriptor llm                   # sistemas LLM, proveedores y modelos detectados
-local-transcriptor setup [--model ID] [--model-path RUTA] [--diarization [--ecapa-path RUTA]] [--shortcuts] [--autostart]
+local-transcriptor setup [--model ID] [--model-path RUTA] [--download|--no-download] [--diarization [--ecapa-path RUTA]] [--shortcuts] [--autostart]
                          [--replace-legacy] [--llm SISTEMA] [--llm-provider P] [--llm-model M] [--language en|es]
 local-transcriptor models                # catálogo de modelos Whisper
 local-transcriptor mic-watch             # probar la detección de micrófono apagado

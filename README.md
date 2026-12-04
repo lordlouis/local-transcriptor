@@ -53,7 +53,7 @@ buttons detect backends or list models again.
 Download the `.deb` from [Releases](https://github.com/lordlouis/local-transcriptor/releases) and run:
 
 ```bash
-sudo apt install ./local-transcriptor_0.1.0_amd64.deb
+sudo apt install ./local-transcriptor_0.1.1_amd64.deb
 ```
 
 The package installs the app in `/opt/local-transcriptor`. It then creates the app's
@@ -67,10 +67,11 @@ The first time you open Local Transcriptor, a wizard:
 3. shows the detected LLMs so you can pick one,
 4. offers to create the global shortcuts and autostart for your user.
 
-Speaker identification is optional and installs CPU torch and torchaudio (~700 MB):
+Speaker identification is optional and installs CPU torch and torchaudio (~1.2 GB). It only does
+that: it does not download Whisper. Pass `--ecapa-path` to reuse an ECAPA model you already have.
 
 ```bash
-local-transcriptor setup --diarization
+local-transcriptor setup --diarization [--ecapa-path ~/models/ecapa-voxceleb]
 ```
 
 ### Option B: from source (no sudo)
@@ -106,7 +107,7 @@ To uninstall, run `sudo apt remove local-transcriptor` or `./uninstall.sh [--pur
 local-transcriptor --show                # open the window
 local-transcriptor doctor                # diagnostics
 local-transcriptor llm                   # detected LLM backends, providers and models
-local-transcriptor setup [--model ID] [--model-path PATH] [--diarization [--ecapa-path PATH]] [--shortcuts] [--autostart]
+local-transcriptor setup [--model ID] [--model-path PATH] [--download|--no-download] [--diarization [--ecapa-path PATH]] [--shortcuts] [--autostart]
                          [--replace-legacy] [--llm BACKEND] [--llm-provider P] [--llm-model M] [--language en|es]
 local-transcriptor models                # Whisper model catalog
 local-transcriptor mic-watch             # test microphone-off detection

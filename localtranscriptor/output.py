@@ -30,7 +30,7 @@ def detect_xkb() -> tuple[str, str]:
                                  capture_output=True, text=True, timeout=2).stdout
         m = re.search(r"\('xkb',\s*'([^']+)'\)", out)
         if m:
-            layout, _, variant = m.group(1).partition("+")
+            layout, _sep, variant = m.group(1).partition("+")
             return layout, variant
     except (OSError, subprocess.SubprocessError):
         pass

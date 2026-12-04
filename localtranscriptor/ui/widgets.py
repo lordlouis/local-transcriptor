@@ -30,7 +30,7 @@ class LevelMeter(QWidget):
             self.prob *= 0.85
             self.update()
 
-    def paintEvent(self, _):  # noqa: N802
+    def paintEvent(self, _event):  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)

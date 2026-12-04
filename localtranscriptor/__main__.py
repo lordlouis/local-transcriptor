@@ -60,6 +60,8 @@ def main() -> int:
     s.add_argument("--meeting-key", default="<Super><Alt>r")
     s.add_argument("--replace-legacy", action="store_true", help=_("repoint the dictar_global.sh shortcut"))
     s.add_argument("--autostart", action="store_true", help=_("start with the session"))
+    s.add_argument("--download", action="store_true",
+                   help=_("download the Whisper model if it is missing, even when other options are given"))
     s.add_argument("--no-download", action="store_true", help=_("do not download the Whisper model"))
     s.add_argument("--llm", choices=["auto", "goose", "ollama", "openai", "command"],
                    help=_("LLM backend for summaries (default: detect)"))
@@ -166,7 +168,19 @@ def setup(a) -> int:
     print("\033[1m" + _("LLM for summaries") + "\033[0m")
     llm_report(cfg, show_models=False)
 
-    if not a.no_download and not models.whisper_ready(cfg):
+    # A bare "setup" (or --model / --download) prepares everything, Whisper included.
+    # "setup --diarization", "--llm ollama"… only do that task: never a surprise 830 MB download.
+    partial = any([a.diarization, a.ecapa_path, a.shortcuts, a.autostart, a.replace_legacy,
+                   a.llm, a.llm_provider is not None, a.llm_model is not None, a.language])
+    want_download = not a.no_download and (a.model or a.download or not partial)
+    if not models.whisper_ready(cfg) and not a.model_path:
+        # Reuse a copy that is already on disk under the same name
+        for found in models.find_existing_models([str(cfg.models_path)]):
+            if cfg.stt.model_id in (found.name, found.parent.parent.name.split("--")[-1]):
+                cfg.stt.model_path = str(found)
+                cfg.save()
+                break
+    if want_download and not models.whisper_ready(cfg):
         info = models.catalog_entry(cfg.stt.model_id)
         print(_("Downloading {repo} (~{size} MB) to {path}", repo=info.repo, size=info.size_mb,
                 path=models.whisper_path(cfg)))
@@ -175,6 +189,8 @@ def setup(a) -> int:
     else:
         ok = "✔" if models.whisper_ready(cfg) else _("(not downloaded)")
         print(_("Whisper model: {path} {state}", path=models.whisper_path(cfg), state=ok))
+        if not models.whisper_ready(cfg):
+            print("  " + _("→ local-transcriptor setup --download, or --model-path FOLDER to use a copy you have"))
 
     if a.diarization:
         import importlib.util

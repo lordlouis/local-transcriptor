@@ -46,9 +46,11 @@ def run(argv: list[str]) -> int:
     set_language(cfg.ui_language)
     limit_cpu_threads(cfg.cpu_threads)
 
+    # Before QApplication: Qt registers the app ID with the desktop portal while it is
+    # constructed, and the portal refuses a second registration on the same connection.
+    QApplication.setApplicationName(APP_NAME)
+    QApplication.setDesktopFileName(APP_ID)
     app = QApplication(argv)
-    app.setApplicationName(APP_NAME)
-    app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(state_icon("idle"))
 
@@ -132,8 +134,8 @@ def run(argv: list[str]) -> int:
     ctl.start()
 
     # Ctrl+C in a terminal quits cleanly.
-    signal.signal(signal.SIGINT, lambda *_: quit_app())
-    signal.signal(signal.SIGTERM, lambda *_: (ctl.shutdown(), app.quit()))
+    signal.signal(signal.SIGINT, lambda *_args: quit_app())
+    signal.signal(signal.SIGTERM, lambda *_args: (ctl.shutdown(), app.quit()))
     pulse = QTimer(interval=300, timeout=lambda: None)  # lets Python handle signals
     pulse.start()
     return app.exec()

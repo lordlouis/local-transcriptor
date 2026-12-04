@@ -12,6 +12,8 @@ case "$1" in
       [ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
       "$VENV/bin/pip" install --disable-pip-version-check -q --upgrade pip
       "$VENV/bin/pip" install --disable-pip-version-check -q --upgrade "$APP/wheels/@WHEEL@[npu]"
+      # Always refresh the app itself (same version on reinstall would otherwise be skipped)
+      "$VENV/bin/pip" install --disable-pip-version-check -q --force-reinstall --no-deps "$APP/wheels/@WHEEL@"
     } >>"$LOG" 2>&1 || {
       echo "WARNING: could not create the environment (no internet?). Details in $LOG"
       echo "         Retry with: sudo dpkg-reconfigure local-transcriptor"
@@ -20,7 +22,7 @@ case "$1" in
     command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
     command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q /usr/share/icons/hicolor || true
     echo "Local Transcriptor installed. Open it from Activities; the wizard downloads the speech model."
-    echo "Optional (speaker identification, ~700 MB): local-transcriptor setup --diarization"
+    echo "Optional (speaker identification, ~1.2 GB): local-transcriptor setup --diarization"
     ;;
 esac
 exit 0

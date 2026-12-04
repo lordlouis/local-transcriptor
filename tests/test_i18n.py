@@ -62,3 +62,23 @@ def test_system_language(monkeypatch):
     assert i18n.system_language() == "es"
     monkeypatch.setenv("LANG", "de_DE.UTF-8")
     assert i18n.system_language() == "en"
+
+
+def test_translation_function_not_shadowed():
+    """Naming a parameter or variable "_" hides tr() in that scope: _("...") then fails at runtime."""
+    bad = []
+    for f in sorted(PKG.rglob("*.py")):
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        if not any(isinstance(n, ast.ImportFrom) and any((a.asname or a.name) == "_" for a in n.names)
+                   for n in ast.walk(tree)):
+            continue
+        for n in ast.walk(tree):
+            args = []
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                a = n.args
+                args = [*a.posonlyargs, *a.args, *a.kwonlyargs, *(x for x in (a.vararg, a.kwarg) if x)]
+            if (any(x.arg == "_" for x in args)
+                    or isinstance(n, ast.Name) and n.id == "_" and isinstance(n.ctx, ast.Store)
+                    or isinstance(n, ast.ExceptHandler) and n.name == "_"):
+                bad.append(f"{f}:{n.lineno}")
+    assert not bad, "rename these, they shadow _(): " + ", ".join(bad)

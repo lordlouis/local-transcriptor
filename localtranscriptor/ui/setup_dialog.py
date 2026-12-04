@@ -50,7 +50,7 @@ def gnome_to_qt(binding: str) -> QKeySequence:
     out = binding
     for k, v in rep.items():
         out = out.replace(k, v)
-    mods, _, key = out.rpartition("+")
+    mods, _sep, key = out.rpartition("+")
     key = key.upper() if len(key) == 1 else _GDK2QT.get(key, key)
     return QKeySequence(f"{mods}+{key}" if mods else key)
 
