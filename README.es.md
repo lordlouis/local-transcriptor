@@ -1,0 +1,163 @@
+# Local Transcriptor
+
+*[Read in English](README.md)*
+
+Dictado y transcripción de reuniones **100 % local** para Ubuntu. El reconocimiento de
+voz corre en la **NPU de Intel** (o GPU/CPU) con OpenVINO. La app tiene icono en la
+bandeja, atajos globales y genera minutas con el LLM que ya usas: Goose, Ollama,
+LM Studio, llama.cpp, cualquier API compatible con OpenAI o una CLI como Claude Code.
+
+La interfaz está en inglés y en español.
+
+## Funciones
+
+| Función | Cómo |
+|---|---|
+| **Dictado** a cualquier ventana | Atajo global, hablas, atajo otra vez. Las frases se transcriben *mientras* hablas, así que el texto sale casi al instante. Se escribe con `dotool`/`ydotool` o se copia al portapapeles. |
+| **Reunión / audio del sistema** | Captura tu micrófono y la salida de audio (Meet, Teams, Zoom…). Identifica hablantes y guarda `~/Transcripciones/reunion_*.md` en vivo. |
+| **Minuta con LLM** | Detecta los LLM instalados y muestra sus proveedores y modelos. La minuta aparece en streaming y reemplaza "Participante N" por nombres reales. El prompt se edita por idioma. |
+| **Micrófono apagado** | Detecta mute por software (tecla, GNOME), volumen 0 % e interruptor físico (señal nula). Bloquea el dictado, avisa y cambia el icono. |
+| **Transcripciones anteriores** | *Archivo → Abrir transcripción* (también abre los `.txt` del antiguo `transcribir_sistema.py`). |
+
+## Reparto de hardware
+
+| Carga | Dispositivo |
+|---|---|
+| Whisper (OpenVINO INT8) | NPU → iGPU → CPU (automático o elegido en Preferencias) |
+| Silero VAD | CPU, ONNX Runtime con 1 hilo (~0,1 ms por bloque de 32 ms) |
+| Huellas de voz ECAPA (opcional) | CPU con hilos limitados, en paralelo con la NPU |
+| LLM | el sistema elegido (llama.cpp/Ollama en dGPU, nube…) |
+
+Si hay un servidor Whisper compatible con OpenAI activo (por ejemplo en `:8181`) y el
+motor está en *Automático*, se usa ése y la NPU queda compartida con otras apps.
+
+## Sistemas LLM
+
+La detección corre al iniciar, en el asistente y con `local-transcriptor llm`.
+*Automático* elige el primero disponible en este orden:
+
+| Sistema | Se detecta si | Proveedores / modelos salen de |
+|---|---|---|
+| **Goose** | `goose` está instalado | proveedores activos en `~/.config/goose/config.yaml` y `custom_providers/`; modelos de la config de cada proveedor o de `/models` |
+| **Ollama** | el servidor responde en `$OLLAMA_HOST` o `127.0.0.1:11434` | `/api/tags` |
+| **API compatible con OpenAI** | está corriendo LM Studio (:1234), llama.cpp (:8080), vLLM (:8000), Jan (:1337), LiteLLM (:4000) o text-generation-webui (:5000); o hay proveedores personalizados de Goose, `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `GROQ_API_KEY` o `llm.extra_providers` | `/v1/models` |
+| **Comando CLI** | está instalado `claude` (Claude Code), `llm` o `aichat`, o configuraste un comando propio | lista incluida o `llm models` |
+
+En la ventana principal cambias sistema, proveedor y modelo cuando quieras. Los botones
+⟳ vuelven a detectar sistemas o a consultar modelos.
+
+## Instalación
+
+### Opción A: paquete .deb (recomendada)
+
+Descarga el `.deb` de [Releases](https://github.com/lordlouis/local-transcriptor/releases) y ejecuta:
+
+```bash
+sudo apt install ./local-transcriptor_0.1.0_amd64.deb
+```
+
+El paquete instala la app en `/opt/local-transcriptor`. Después crea su entorno Python
+en `/opt/local-transcriptor/venv`, que descarga unos 600 MB de PyPI, así que necesita
+internet.
+
+La primera vez que abres Local Transcriptor, un asistente:
+
+1. revisa dependencias, NPU/GPU y permisos, y muestra cómo arreglar cada problema,
+2. descarga el modelo Whisper que elijas (o usa una carpeta que ya tengas),
+3. muestra los LLM detectados para que elijas uno,
+4. ofrece crear los atajos globales y el autoarranque de tu usuario.
+
+La identificación de hablantes es opcional e instala torch para CPU (~700 MB):
+
+```bash
+local-transcriptor setup --diarization
+```
+
+### Opción B: desde el código fuente (sin sudo)
+
+```bash
+git clone https://github.com/lordlouis/local-transcriptor && cd local-transcriptor
+./install.sh                          # venv en ~/.local/share/local-transcriptor/venv
+./install.sh --venv ~/mi-venv         # o reutilizar un venv existente
+./install.sh --diarization --replace-legacy
+./install.sh --model-path ~/modelos/whisper-large-v3-turbo-int8-ov   # sin descargar
+./install.sh --llm ollama --llm-model llama3.2:3b --language es
+```
+
+Para desinstalar: `sudo apt remove local-transcriptor` o `./uninstall.sh [--purge]`.
+
+### Requisitos del equipo
+
+| Necesario para | Paquete |
+|---|---|
+| Python ≥ 3.11 con venv | `python3-venv` |
+| PipeWire/PulseAudio (`pactl`, `parec`) | `pulseaudio-utils` |
+| Notificaciones / portapapeles | `libnotify-bin`, `wl-clipboard` |
+| Icono de bandeja en GNOME | `gnome-shell-extension-appindicator` (activada) |
+| Escribir el dictado | `ydotool` (servicio activo) o [dotool](https://git.sr.ht/~geb/dotool) con acceso a `/dev/uinput` |
+| NPU Intel (opcional) | [linux-npu-driver](https://github.com/intel/linux-npu-driver) y tu usuario en el grupo `render` |
+| Un LLM (opcional) | [Goose](https://block.github.io/goose), [Ollama](https://ollama.com), LM Studio, llama.cpp… |
+
+`local-transcriptor doctor` revisa todo esto y dice cómo arreglar lo que falte.
+
+## Comandos
+
+```bash
+local-transcriptor --show                # abrir la ventana
+local-transcriptor doctor                # diagnóstico
+local-transcriptor llm                   # sistemas LLM, proveedores y modelos detectados
+local-transcriptor setup [--model ID] [--model-path RUTA] [--diarization] [--shortcuts] [--autostart]
+                         [--replace-legacy] [--llm SISTEMA] [--llm-provider P] [--llm-model M] [--language en|es]
+local-transcriptor models                # catálogo de modelos Whisper
+local-transcriptor mic-watch             # probar la detección de micrófono apagado
+local-transcriptor unintegrate           # quitar atajos y autoarranque
+local-transcriptor-ctl dictate|meeting|meeting-sysonly|summary|show|quit
+```
+
+## Configuración
+
+Todo se edita en *Ajustes → Preferencias* y se guarda en
+`~/.config/local-transcriptor/config.json`:
+
+| Qué | Por defecto |
+|---|---|
+| Idioma de la interfaz | el del sistema (inglés o español) |
+| Modelo Whisper / ruta propia / carpeta de modelos | `whisper-large-v3-turbo-int8-ov` en `~/.local/share/local-transcriptor/models` |
+| Dispositivo | AUTO (NPU → GPU → CPU) |
+| Motor | Automático (servidor HTTP si existe, si no local) · URL configurable |
+| Idioma del habla | `es` (o detección automática) |
+| Micrófono, umbral de voz, silencios, fragmento máximo | fuente predeterminada, 0,5, 0,8 s / 0,6 s, 25 s |
+| Etiquetas de hablantes | "Tú" / "Sistema" (o "You" / "System" si hablas en inglés) |
+| Salida del dictado y teclado | escribir; distribución detectada de GNOME |
+| LLM | Automático (ver [Sistemas LLM](#sistemas-llm)) |
+| URL de Ollama, búsqueda de servidores locales, comando CLI propio, temperatura | pestaña *LLM* |
+| Proveedores OpenAI-compatibles extra | `llm.extra_providers` en el JSON (`name`, `base_url`, `models`, `api_key_env`) |
+| Prompt de la minuta | `~/.config/local-transcriptor/prompts/summary.<idioma>.md` |
+| Atajos y autoarranque | pestaña *Sistema* |
+| Carpeta de transcripciones | `~/Transcripciones` (`~/Transcripts` con la interfaz en inglés) |
+
+El texto que se escribe en las transcripciones (etiquetas, encabezados y prompt de la
+minuta) sigue el idioma del habla, no el de la interfaz.
+
+Variables de entorno:
+
+- `LOCALTRANSCRIPTOR_LANG`: fuerza el idioma de la interfaz.
+- `LOCALTRANSCRIPTOR_MODEL_DIRS`: carpetas extra donde buscar modelos.
+- `HF_ENDPOINT`: espejo de Hugging Face.
+- `OLLAMA_HOST`: dirección del servidor de Ollama.
+- `XDG_CONFIG_HOME` / `XDG_DATA_HOME`: dónde se guardan la configuración y los datos.
+
+## Desarrollo y releases
+
+```bash
+make install-dev     # instalación editable con pytest
+make test
+make deb             # dist/local-transcriptor_<versión>_amd64.deb
+```
+
+Al subir una etiqueta `vX.Y.Z` a GitHub, `.github/workflows/release.yml` corre las
+pruebas, construye el `.deb` y lo publica en la página de Releases.
+
+Para agregar un idioma, consulta la sección *Translations* del [README en inglés](README.md#translations).
+
+Licencia MIT. Incluye `silero_vad.onnx` (MIT, Silero Team).

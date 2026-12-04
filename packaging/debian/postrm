@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+case "$1" in
+  remove|purge)
+    rm -rf /opt/local-transcriptor/venv
+    rmdir /opt/local-transcriptor/wheels /opt/local-transcriptor 2>/dev/null || true
+    [ "$1" = purge ] && rm -f /var/log/local-transcriptor-install.log
+    ;;
+esac
+# User data (~/.config/local-transcriptor, ~/.local/share/local-transcriptor and the
+# transcripts folder) is kept; delete it by hand if you no longer want it.
+exit 0

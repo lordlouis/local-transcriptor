@@ -1,0 +1,237 @@
+"""Entry point.
+
+  local-transcriptor [--hidden|--show]       open the app (tray + window)
+  local-transcriptor doctor                  dependency check
+  local-transcriptor setup [options]         download models, extras, shortcuts, autostart, LLM
+  local-transcriptor llm                     detected LLM backends, providers and models
+  local-transcriptor models                  Whisper model catalog
+  local-transcriptor mic-watch               test microphone-off detection
+  local-transcriptor hw                      detected accelerators
+  local-transcriptor unintegrate             remove the user's shortcuts and autostart
+  local-transcriptor ctl <command>           same as local-transcriptor-ctl
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from .i18n import set_language, tr as _
+
+TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    legacy = {"--hw": "hw", "--mic-watch": "mic-watch"}  # older flags
+    if argv and argv[0] in legacy:
+        argv[0] = legacy[argv[0]]
+    if argv and argv[0] == "ctl":
+        from .ctl import main as ctl_main
+
+        sys.argv = [sys.argv[0], *argv[1:]]
+        return ctl_main()
+    if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help"):
+        from .app import run
+
+        return run([sys.argv[0], *argv])
+
+    from .config import AppConfig
+
+    set_language(AppConfig.load().ui_language)
+    p = argparse.ArgumentParser(prog="local-transcriptor", description=__doc__,
+                                formatter_class=argparse.RawTextHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("doctor", help=_("dependency check"))
+    sub.add_parser("models", help=_("model catalog"))
+    sub.add_parser("llm", help=_("detected LLM backends and models"))
+    sub.add_parser("hw", help=_("accelerators"))
+    sub.add_parser("mic-watch", help=_("microphone test"))
+    sub.add_parser("unintegrate", help=_("remove shortcuts and autostart"))
+    s = sub.add_parser("setup", help=_("prepare this machine"))
+    s.add_argument("--model", help=_("catalog id (local-transcriptor models)"))
+    s.add_argument("--model-path", help=_("use an existing OpenVINO model at this path"))
+    s.add_argument("--diarization", action="store_true", help=_("install CPU torch + speechbrain and fetch ECAPA"))
+    s.add_argument("--shortcuts", action="store_true", help=_("create GNOME global shortcuts"))
+    s.add_argument("--dictate-key", default="<Super><Alt>d")
+    s.add_argument("--meeting-key", default="<Super><Alt>r")
+    s.add_argument("--replace-legacy", action="store_true", help=_("repoint the dictar_global.sh shortcut"))
+    s.add_argument("--autostart", action="store_true", help=_("start with the session"))
+    s.add_argument("--no-download", action="store_true", help=_("do not download the Whisper model"))
+    s.add_argument("--llm", choices=["auto", "goose", "ollama", "openai", "command"],
+                   help=_("LLM backend for summaries (default: detect)"))
+    s.add_argument("--llm-provider", help=_("provider within the backend"))
+    s.add_argument("--llm-model", help=_("model name"))
+    s.add_argument("--language", choices=["auto", "en", "es"], help=_("interface language"))
+    a = p.parse_args(argv)
+
+    if a.cmd == "doctor":
+        from .doctor import print_report, run_checks
+
+        return print_report(run_checks())
+    if a.cmd == "models":
+        from .models import WHISPER_MODELS
+
+        for m in WHISPER_MODELS:
+            print(f"  {m.id:34} {m.size_mb:5d} MB  {m.description}")
+        return 0
+    if a.cmd == "llm":
+        return llm_report(AppConfig.load())
+    if a.cmd == "hw":
+        from .hardware import detect
+
+        print(detect().summary())
+        return 0
+    if a.cmd == "mic-watch":
+        return mic_watch()
+    if a.cmd == "unintegrate":
+        from . import desktop
+
+        desktop.remove_all()
+        print(_("Shortcuts and autostart removed."))
+        return 0
+    return setup(a)
+
+
+def llm_report(cfg, show_models: bool = True) -> int:
+    from .llm.backends import backend_label, detect, get_backend, resolve_backend
+
+    statuses = detect(cfg.llm)
+    chosen = resolve_backend(cfg.llm, statuses)
+    for bid, st in statuses.items():
+        mark = "\033[32m✔\033[0m" if st.available else "\033[2m·\033[0m"
+        star = "  ← " + _("in use") if bid == chosen else ""
+        print(f"{mark} \033[1m{backend_label(bid)}\033[0m  \033[2m{st.detail}\033[0m{star}")
+        if not (st.available and show_models):
+            continue
+        b = get_backend(bid, cfg.llm)
+        for prov in b.providers()[:8]:
+            models = b.models(prov.name)
+            shown = ", ".join(models[:6]) + (" …" if len(models) > 6 else "")
+            print(f"    {prov.display_name:32} {shown}")
+    return 0 if chosen else 1
+
+
+def _pip_install(pkgs: list[str], extra: list[str] | None = None) -> int:
+    cmd = [sys.executable, "-m", "pip", "install", *(extra or []), *pkgs]
+    if not os.access(sys.prefix, os.W_OK):  # system install (.deb in /opt)
+        cmd = ["pkexec", *cmd]
+    print("→", " ".join(cmd))
+    return subprocess.call(cmd)
+
+
+def _progress():
+    last = [-1]
+
+    def prog(done, total, name):
+        pct = int(done * 100 / total) if total else 0
+        if pct != last[0]:
+            last[0] = pct
+            print(f"\r  {pct:3d}%  {done / 1e6:7.1f}/{total / 1e6:.1f} MB  {name[:40]:40}", end="", flush=True)
+
+    return prog
+
+
+def setup(a) -> int:
+    from . import desktop, models
+    from .config import AppConfig
+
+    cfg = AppConfig.load()
+    if a.language:
+        cfg.ui_language = a.language
+        set_language(a.language)
+    if a.model:
+        if not models.catalog_entry(a.model):
+            print(_("Unknown model: {model}. See: local-transcriptor models", model=a.model))
+            return 2
+        cfg.stt.model_id, cfg.stt.model_path = a.model, ""
+    if a.model_path:
+        path = Path(a.model_path).expanduser()
+        if not models.is_valid_model_dir(path):
+            print(_("No valid OpenVINO Whisper model in {path}", path=path))
+            return 2
+        cfg.stt.model_path = str(path)
+
+    # --- LLM: explicit choice, or report what was detected
+    if a.llm:
+        cfg.llm.backend = a.llm
+    if a.llm_provider is not None:
+        cfg.llm.provider = a.llm_provider
+    if a.llm_model is not None:
+        cfg.llm.model = a.llm_model
+    cfg.save()
+    print("\033[1m" + _("LLM for summaries") + "\033[0m")
+    llm_report(cfg, show_models=False)
+
+    if not a.no_download and not models.whisper_ready(cfg):
+        info = models.catalog_entry(cfg.stt.model_id)
+        print(_("Downloading {repo} (~{size} MB) to {path}", repo=info.repo, size=info.size_mb,
+                path=models.whisper_path(cfg)))
+        models.download_whisper(cfg, _progress())
+        print("\n  " + _("done"))
+    else:
+        ok = "✔" if models.whisper_ready(cfg) else _("(not downloaded)")
+        print(_("Whisper model: {path} {state}", path=models.whisper_path(cfg), state=ok))
+
+    if a.diarization:
+        import importlib.util
+
+        if importlib.util.find_spec("torch") is None:
+            if _pip_install(["torch"], ["--index-url", TORCH_CPU_INDEX]) != 0:
+                return 1
+        if _pip_install(["speechbrain>=1.0", "scipy"]) != 0:
+            return 1
+        print(_("Downloading the ECAPA speaker identification model…"))
+        subprocess.check_call([sys.executable, "-c",
+                               "import sys; from speechbrain.inference.speaker import EncoderClassifier as E;"
+                               "E.from_hparams(source='speechbrain/spkrec-ecapa-voxceleb', savedir=sys.argv[1])",
+                               str(cfg.ecapa_path)])
+        cfg.diarization.enabled = True
+        cfg.save()
+
+    if a.shortcuts or a.replace_legacy:
+        if not desktop.gnome_available():
+            print(_("GNOME not available: bind «local-transcriptor-ctl dictate|meeting» by hand"))
+        else:
+            if a.replace_legacy:
+                print(_("Old shortcuts repointed: {n}", n=desktop.replace_legacy()))
+            if a.shortcuts:
+                desktop.set_shortcut("dictate", a.dictate_key)
+                desktop.set_shortcut("meeting", a.meeting_key)
+                print(_("Shortcuts: dictation {dictate} · meeting {meeting}", dictate=a.dictate_key,
+                        meeting=a.meeting_key))
+    if a.autostart:
+        desktop.set_autostart(True)
+        print(_("Autostart: {path}", path=desktop.AUTOSTART))
+    return 0
+
+
+def mic_watch() -> int:
+    """Diagnostic: print every microphone state change (Ctrl+C to quit)."""
+    import time
+
+    from .audio import devices
+    from .audio.capture import AudioCapture, SignalWatchdog
+
+    def show(st):
+        print(time.strftime("%H:%M:%S"), _("OFF") if st.is_off else _("ON"), "-", st.describe(), flush=True)
+
+    mon = devices.MicMonitor(show)
+    mon.start()
+    wd = SignalWatchdog(1.5, mon.set_no_signal)
+    cap = AudioCapture(devices.resolve_mic(), wd.feed, "diag")
+    cap.start()
+    print(_("Press the microphone key/switch to test. Ctrl+C to quit."), flush=True)
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        cap.stop()
+        mon.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

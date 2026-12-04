@@ -1,0 +1,161 @@
+"""Machine check: what works, what is missing and how to fix it.
+
+Used from the terminal (``local-transcriptor doctor``), the first-run wizard and
+*Settings → Diagnostics*.
+"""
+from __future__ import annotations
+
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+
+from .config import AppConfig
+from .i18n import tr as _
+
+OK, WARN, FAIL = "ok", "warn", "fail"
+
+
+@dataclass
+class Check:
+    area: str
+    name: str
+    status: str
+    detail: str = ""
+    fix: str = ""
+
+
+def _mod(name: str) -> bool:
+    return importlib.util.find_spec(name) is not None
+
+
+def _apt(*pkgs: str) -> str:
+    return "sudo apt install " + " ".join(pkgs)
+
+
+def run_checks(cfg: AppConfig | None = None) -> list[Check]:
+    from . import models
+    from .hardware import detect
+
+    cfg = cfg or AppConfig.load()
+    c: list[Check] = []
+    pip = f"{sys.executable} -m pip install"
+
+    # --- Python
+    py = "Python"
+    c.append(Check(py, f"Python {sys.version.split()[0]}", OK if sys.version_info >= (3, 11) else FAIL,
+                   sys.executable, _("Python 3.11 or newer is required")))
+    for mod, pkg in (("PySide6", "PySide6-Essentials"), ("numpy", "numpy"), ("httpx", "httpx"), ("yaml", "PyYAML")):
+        c.append(Check(py, pkg, OK if _mod(mod) else FAIL, "", f"{pip} {pkg}"))
+
+    # --- Acceleration
+    acc = _("Acceleration")
+    hw = detect()
+    ov = _mod("openvino_genai")
+    c.append(Check(acc, "OpenVINO GenAI", OK if ov else WARN,
+                   f"OpenVINO {hw.openvino_version}" if ov else _("only a remote STT service will work"),
+                   f"{pip} openvino-genai"))
+    c.append(Check(acc, _("Devices"), OK if hw.ov_devices else WARN, ", ".join(hw.ov_devices) or _("none")))
+    accel = "/dev/accel/accel0"
+    if os.path.exists(accel):
+        rw = os.access(accel, os.R_OK | os.W_OK)
+        c.append(Check(acc, "Intel NPU", OK if (rw and hw.has_npu) else WARN,
+                       _("available") if hw.has_npu else (_("no permission") if not rw else _("OpenVINO cannot see it")),
+                       _("sudo usermod -aG render $USER  (then log in again)") if not rw else
+                       _("Install the driver: {url}", url="https://github.com/intel/linux-npu-driver/releases")))
+    else:
+        c.append(Check(acc, "Intel NPU", WARN, _("not detected; Whisper will use GPU or CPU"),
+                       _("If your CPU is a Core Ultra, install {url}", url="https://github.com/intel/linux-npu-driver")))
+    c.append(Check(acc, "Silero VAD (ONNX)", OK if _mod("onnxruntime") else WARN,
+                   "" if _mod("onnxruntime") else _("the energy detector will be used"), f"{pip} onnxruntime"))
+
+    # --- Models
+    mdl = _("Models")
+    wp = models.whisper_path(cfg)
+    ready = models.is_valid_model_dir(wp)
+    info = models.catalog_entry(cfg.stt.model_id)
+    c.append(Check(mdl, f"Whisper ({cfg.stt.model_id if not cfg.stt.model_path else _('custom path')})",
+                   OK if ready else WARN, str(wp),
+                   "" if ready else _("local-transcriptor setup  (downloads ~{size} MB)",
+                                      size=info.size_mb if info else "?")))
+    diar = _mod("speechbrain") and _mod("torch") and _mod("scipy")
+    c.append(Check(mdl, _("Speaker identification"), OK if diar else WARN,
+                   "speechbrain + torch (CPU)" if diar else _("optional; disabled"),
+                   "local-transcriptor setup --diarization"))
+
+    # --- Audio
+    aud = "Audio"
+    for cmd, pkg in (("pactl", "pulseaudio-utils"), ("parec", "pulseaudio-utils")):
+        c.append(Check(aud, cmd, OK if shutil.which(cmd) else FAIL, "", _apt(pkg)))
+    if shutil.which("pactl"):
+        info_srv = subprocess.run(["pactl", "info"], capture_output=True, text=True,
+                                  env=dict(os.environ, LC_ALL="C")).stdout
+        c.append(Check(aud, _("Sound server"), OK if "PipeWire" in info_srv or "Pulse" in info_srv else WARN,
+                       next((ln.split(":", 1)[1].strip() for ln in info_srv.splitlines() if "Server Name" in ln), "?")))
+
+    # --- Desktop
+    dsk = _("Desktop")
+    tool = None
+    if shutil.which("dotool"):
+        tool = ("dotool", os.access("/dev/uinput", os.W_OK),
+                _("sudo usermod -aG input $USER  and the dotool udev rule (80-dotool.rules)"))
+    elif shutil.which("ydotool"):
+        sock = os.environ.get("YDOTOOL_SOCKET", f"/run/user/{os.getuid()}/.ydotool_socket")
+        tool = ("ydotool", os.path.exists(sock) or os.path.exists("/tmp/.ydotool_socket"),
+                _("systemctl --user enable --now ydotool  (or the ydotoold service)"))
+    if tool:
+        c.append(Check(dsk, _("Type text ({tool})", tool=tool[0]), OK if tool[1] else WARN,
+                       "" if tool[1] else _("no permission / service stopped"), tool[2]))
+    else:
+        c.append(Check(dsk, _("Type text"), WARN, _("dictation will only be copied to the clipboard"),
+                       _apt("ydotool") + "  ·  " + _("or build dotool: {url}", url="https://git.sr.ht/~geb/dotool")))
+    c.append(Check(dsk, _("Clipboard (wl-copy)"), OK if shutil.which("wl-copy") else WARN, "", _apt("wl-clipboard")))
+    c.append(Check(dsk, _("Notifications"), OK if shutil.which("notify-send") else WARN, "", _apt("libnotify-bin")))
+    if shutil.which("gnome-extensions"):
+        ext = subprocess.run(["gnome-extensions", "list", "--enabled"], capture_output=True, text=True).stdout
+        has = "appindicator" in ext.lower()
+        c.append(Check(dsk, _("Tray icon (AppIndicator)"), OK if has else WARN, "",
+                       _apt("gnome-shell-extension-appindicator") +
+                       " && gnome-extensions enable ubuntu-appindicators@ubuntu.com"))
+
+    # --- LLM
+    from .llm.backends import backend_label, detect as detect_llm, resolve_backend
+
+    statuses = detect_llm(cfg.llm)
+    chosen = resolve_backend(cfg.llm, statuses)
+    any_ok = any(s.available for s in statuses.values())
+    for bid, st in statuses.items():
+        mark = "  ← " + _("in use") if bid == chosen else ""
+        c.append(Check("LLM", backend_label(bid), OK if st.available else (WARN if not any_ok else OK),
+                       st.detail + mark,
+                       "" if st.available or any_ok else
+                       _("Install Goose ({goose}) or Ollama ({ollama})",
+                         goose="https://block.github.io/goose", ollama="https://ollama.com")))
+    if not any_ok:
+        c[-1].status = WARN
+    return c
+
+
+def missing_python_packages(checks: list[Check]) -> list[str]:
+    return [ch.name for ch in checks if ch.area == "Python" and ch.status == FAIL and not ch.name.startswith("Python")]
+
+
+def print_report(checks: list[Check]) -> int:
+    icons = {OK: "\033[32m✔\033[0m", WARN: "\033[33m!\033[0m", FAIL: "\033[31m✘\033[0m"}
+    area = None
+    for ch in checks:
+        if ch.area != area:
+            area = ch.area
+            print(f"\n\033[1m{area}\033[0m")
+        line = f"  {icons[ch.status]} {ch.name}"
+        if ch.detail:
+            line += f"  \033[2m{ch.detail}\033[0m"
+        print(line)
+        if ch.status != OK and ch.fix:
+            print(f"      → {ch.fix}")
+    fails = sum(ch.status == FAIL for ch in checks)
+    warns = sum(ch.status == WARN for ch in checks)
+    print("\n" + _("{errors} errors, {warnings} warnings", errors=fails, warnings=warns))
+    return 1 if fails else 0

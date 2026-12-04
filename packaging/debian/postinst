@@ -1,0 +1,26 @@
+#!/bin/sh
+set -e
+APP=/opt/local-transcriptor
+VENV=$APP/venv
+LOG=/var/log/local-transcriptor-install.log
+
+case "$1" in
+  configure|reconfigure)
+    echo "Local Transcriptor: setting up the Python environment in $VENV (~600 MB from PyPI)…"
+    {
+      echo "=== $(date) ==="
+      [ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
+      "$VENV/bin/pip" install --disable-pip-version-check -q --upgrade pip
+      "$VENV/bin/pip" install --disable-pip-version-check -q --upgrade "$APP/wheels/@WHEEL@[npu]"
+    } >>"$LOG" 2>&1 || {
+      echo "WARNING: could not create the environment (no internet?). Details in $LOG"
+      echo "         Retry with: sudo dpkg-reconfigure local-transcriptor"
+      exit 0
+    }
+    command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+    command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q /usr/share/icons/hicolor || true
+    echo "Local Transcriptor installed. Open it from Activities; the wizard downloads the speech model."
+    echo "Optional (speaker identification, ~700 MB): local-transcriptor setup --diarization"
+    ;;
+esac
+exit 0

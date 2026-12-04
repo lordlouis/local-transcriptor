@@ -1,0 +1,189 @@
+# Local Transcriptor
+
+*[Leer en español](README.es.md)*
+
+**Fully local** dictation and meeting transcription for Ubuntu. Speech recognition
+runs on the **Intel NPU** (or GPU/CPU) with OpenVINO. The app has a tray icon, global
+shortcuts, and writes meeting minutes with the LLM you already use: Goose, Ollama,
+LM Studio, llama.cpp, any OpenAI-compatible API, or a CLI such as Claude Code.
+
+The interface is available in English and Spanish.
+
+## Features
+
+| Feature | How |
+|---|---|
+| **Dictation** into any window | Press the global shortcut, speak, press it again. Phrases are transcribed *while* you speak, so the text appears almost instantly. It is typed with `dotool`/`ydotool` or copied to the clipboard. |
+| **Meeting / system audio** | Records your microphone and the audio output (Meet, Teams, Zoom…). It identifies speakers and saves `~/Transcripts/meeting_*.md` live. |
+| **LLM minutes** | Detects which LLMs are installed and lists their providers and models. The summary streams in and replaces "Participant N" with real names. The prompt is editable per language. |
+| **Microphone off** | Detects software mute (key, GNOME), 0 % volume and hardware switches (dead signal). It blocks dictation, warns you and changes the tray icon. |
+| **Past transcripts** | *File → Open transcript* (also opens the `.txt` files from the old `transcribir_sistema.py`). |
+
+## Hardware placement
+
+| Workload | Device |
+|---|---|
+| Whisper (OpenVINO INT8) | NPU → iGPU → CPU (automatic, or chosen in Preferences) |
+| Silero VAD | CPU, ONNX Runtime with 1 thread (~0.1 ms per 32 ms block) |
+| ECAPA voice embeddings (optional) | CPU with limited threads, in parallel with the NPU |
+| LLM | the chosen backend (llama.cpp/Ollama on a dGPU, cloud…) |
+
+If an OpenAI-compatible Whisper server is running (e.g. on `:8181`) and the engine is set
+to *Automatic*, that server is used and the NPU stays shared with other apps.
+
+## LLM backends
+
+Detection runs at startup, in the setup wizard, and with `local-transcriptor llm`.
+*Automatic* picks the first available backend in this order:
+
+| Backend | Detected when | Providers / models listed from |
+|---|---|---|
+| **Goose** | `goose` is installed | providers enabled in `~/.config/goose/config.yaml` and `custom_providers/`; models from each provider's config or `/models` |
+| **Ollama** | the server answers on `$OLLAMA_HOST` or `127.0.0.1:11434` | `/api/tags` |
+| **OpenAI-compatible API** | LM Studio (:1234), llama.cpp (:8080), vLLM (:8000), Jan (:1337), LiteLLM (:4000) or text-generation-webui (:5000) is running; or Goose custom providers, `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `GROQ_API_KEY`, or `llm.extra_providers` are configured | `/v1/models` |
+| **CLI command** | `claude` (Claude Code), `llm` or `aichat` is installed, or a custom command is set | built-in list or `llm models` |
+
+The main window lets you switch backend, provider and model at any time. The ⟳
+buttons detect backends or list models again.
+
+## Installation
+
+### Option A: .deb package (recommended)
+
+Download the `.deb` from [Releases](https://github.com/lordlouis/local-transcriptor/releases) and run:
+
+```bash
+sudo apt install ./local-transcriptor_0.1.0_amd64.deb
+```
+
+The package installs the app in `/opt/local-transcriptor`. It then creates the app's
+Python environment in `/opt/local-transcriptor/venv`, which downloads about 600 MB from
+PyPI, so it needs internet.
+
+The first time you open Local Transcriptor, a wizard:
+
+1. checks dependencies, NPU/GPU and permissions, and shows how to fix each problem,
+2. downloads the Whisper model you choose (or uses a folder you already have),
+3. shows the detected LLMs so you can pick one,
+4. offers to create the global shortcuts and autostart for your user.
+
+Speaker identification is optional and installs CPU torch (~700 MB):
+
+```bash
+local-transcriptor setup --diarization
+```
+
+### Option B: from source (no sudo)
+
+```bash
+git clone https://github.com/lordlouis/local-transcriptor && cd local-transcriptor
+./install.sh                          # venv in ~/.local/share/local-transcriptor/venv
+./install.sh --venv ~/my-venv         # or reuse an existing venv
+./install.sh --diarization --replace-legacy
+./install.sh --model-path ~/models/whisper-large-v3-turbo-int8-ov   # no download
+./install.sh --llm ollama --llm-model llama3.2:3b --language en
+```
+
+To uninstall, run `sudo apt remove local-transcriptor` or `./uninstall.sh [--purge]`.
+
+### System requirements
+
+| Needed for | Package |
+|---|---|
+| Python ≥ 3.11 with venv | `python3-venv` |
+| PipeWire/PulseAudio (`pactl`, `parec`) | `pulseaudio-utils` |
+| Notifications / clipboard | `libnotify-bin`, `wl-clipboard` |
+| Tray icon on GNOME | `gnome-shell-extension-appindicator` (enabled) |
+| Typing the dictation | `ydotool` (service running) or [dotool](https://git.sr.ht/~geb/dotool) with access to `/dev/uinput` |
+| Intel NPU (optional) | [linux-npu-driver](https://github.com/intel/linux-npu-driver), and your user in the `render` group |
+| An LLM (optional) | [Goose](https://block.github.io/goose), [Ollama](https://ollama.com), LM Studio, llama.cpp… |
+
+`local-transcriptor doctor` checks all of this and tells you how to fix what is missing.
+
+## Commands
+
+```bash
+local-transcriptor --show                # open the window
+local-transcriptor doctor                # diagnostics
+local-transcriptor llm                   # detected LLM backends, providers and models
+local-transcriptor setup [--model ID] [--model-path PATH] [--diarization] [--shortcuts] [--autostart]
+                         [--replace-legacy] [--llm BACKEND] [--llm-provider P] [--llm-model M] [--language en|es]
+local-transcriptor models                # Whisper model catalog
+local-transcriptor mic-watch             # test microphone-off detection
+local-transcriptor unintegrate           # remove shortcuts and autostart
+local-transcriptor-ctl dictate|meeting|meeting-sysonly|summary|show|quit
+```
+
+## Configuration
+
+Everything is editable in *Settings → Preferences* and stored in
+`~/.config/local-transcriptor/config.json`:
+
+| Setting | Default |
+|---|---|
+| Interface language | system language (English or Spanish) |
+| Whisper model / custom path / models folder | `whisper-large-v3-turbo-int8-ov` in `~/.local/share/local-transcriptor/models` |
+| Device | AUTO (NPU → GPU → CPU) |
+| Engine | Automatic (HTTP server if one exists, otherwise local) · configurable URL |
+| Speech language | `es` (or auto-detect) |
+| Microphone, speech threshold, silences, max segment | default source, 0.5, 0.8 s / 0.6 s, 25 s |
+| Speaker labels | "You" / "System" (or "Tú" / "Sistema" for Spanish speech) |
+| Dictation output and keyboard | type; layout detected from GNOME |
+| LLM | Automatic (see [LLM backends](#llm-backends)) |
+| Ollama URL, local server scan, custom CLI command, temperature | *LLM* tab |
+| Extra OpenAI-compatible providers | `llm.extra_providers` in the JSON (`name`, `base_url`, `models`, `api_key_env`) |
+| Summary prompt | `~/.config/local-transcriptor/prompts/summary.<lang>.md` |
+| Shortcuts and autostart | *System* tab |
+| Transcripts folder | `~/Transcripts` (`~/Transcripciones` with a Spanish interface) |
+
+Text written into transcripts, such as speaker labels, headings and the summary prompt,
+follows the speech language, not the interface language.
+
+Environment variables:
+
+- `LOCALTRANSCRIPTOR_LANG`: forces the interface language.
+- `LOCALTRANSCRIPTOR_MODEL_DIRS`: extra folders to search for models.
+- `HF_ENDPOINT`: a Hugging Face mirror.
+- `OLLAMA_HOST`: the Ollama server address.
+- `XDG_CONFIG_HOME` / `XDG_DATA_HOME`: where settings and data are stored.
+
+## Development and releases
+
+```bash
+make install-dev     # editable install with pytest
+make test
+make deb             # dist/local-transcriptor_<version>_amd64.deb
+```
+
+When you push a `vX.Y.Z` tag to GitHub, `.github/workflows/release.yml` runs the tests,
+builds the `.deb` and publishes it on the Releases page.
+
+### Translations
+
+Source strings are English and are wrapped in `tr()` (imported as `_`). Translations
+live in `localtranscriptor/locale/<lang>.py` as plain dictionaries.
+`tests/test_i18n.py` fails if a string has no translation or its `{placeholders}`
+differ. To add a language:
+
+1. copy `es.py`,
+2. register it in `i18n.LANGUAGES`,
+3. add its texts to `transcript.CONTENT` and `llm/prompts.DEFAULTS`.
+
+## Project layout
+
+```
+localtranscriptor/
+  app.py            startup, tray, notifications, single instance
+  controller.py     orchestrator (dictation, meeting, summary) with Qt signals
+  i18n.py, locale/  translations (English source, Spanish catalog)
+  audio/            parec capture, VAD, segmentation, microphone state
+  stt/              OpenVINO Whisper (NPU/GPU/CPU) or HTTP; ECAPA diarization
+  llm/              backends (Goose, Ollama, OpenAI-compatible, CLI), clients, prompts
+  models.py         model catalog and Hugging Face downloads
+  doctor.py         dependency diagnostics
+  desktop.py        GNOME shortcuts and autostart
+  ui/               window, LLM picker, preferences, wizard, tray, icons
+packaging/          build-deb.sh and package scripts
+```
+
+MIT license. Includes `silero_vad.onnx` (MIT, Silero Team).

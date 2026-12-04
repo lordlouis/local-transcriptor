@@ -1,0 +1,12 @@
+#!/bin/sh
+VENV=/opt/local-transcriptor/venv
+if [ ! -x "$VENV/bin/local-transcriptor" ]; then
+  case "${LANG:-}" in
+    es*) MSG="El entorno de Local Transcriptor no está instalado. Ejecuta: sudo dpkg-reconfigure local-transcriptor" ;;
+    *)   MSG="The Local Transcriptor environment is not installed. Run: sudo dpkg-reconfigure local-transcriptor" ;;
+  esac
+  echo "$MSG" >&2
+  command -v notify-send >/dev/null && notify-send -a "Local Transcriptor" "Local Transcriptor" "$MSG"
+  exit 1
+fi
+exec "$VENV/bin/local-transcriptor" "$@"

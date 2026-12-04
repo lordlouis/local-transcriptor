@@ -1,0 +1,31 @@
+[Desktop Entry]
+Type=Application
+Name=Local Transcriptor
+GenericName=Speech transcription
+GenericName[es]=Transcripción de voz
+Comment=Dictation and meeting transcription on your local NPU/CPU, with LLM summaries
+Comment[es]=Dictado y transcripción de reuniones con NPU/CPU local y resúmenes con LLM
+Exec=@BIN@/local-transcriptor --show
+Icon=local-transcriptor
+Terminal=false
+Categories=AudioVideo;Audio;Utility;Office;
+Keywords=dictation;transcription;speech;voice;whisper;meeting;minutes;npu;
+Keywords[es]=dictado;transcripción;voz;whisper;reunión;minuta;npu;
+StartupNotify=false
+StartupWMClass=local-transcriptor
+Actions=dictate;meeting;summary;
+
+[Desktop Action dictate]
+Name=Start/stop dictation
+Name[es]=Iniciar/terminar dictado
+Exec=@BIN@/local-transcriptor-ctl dictate
+
+[Desktop Action meeting]
+Name=Start/stop meeting transcription
+Name[es]=Iniciar/detener transcripción de reunión
+Exec=@BIN@/local-transcriptor-ctl meeting
+
+[Desktop Action summary]
+Name=Summarize the last meeting
+Name[es]=Generar minuta de la última reunión
+Exec=@BIN@/local-transcriptor-ctl summary

@@ -1,0 +1,125 @@
+"""Prompt templates (English and Spanish) and LLM answer post-processing."""
+from __future__ import annotations
+
+import re
+
+from ..config import PROMPTS_DIR
+
+SUMMARY_EN = """Analyze this automatic transcript of a work meeting.
+
+TASK 1 - IDENTIFY EVERY PARTICIPANT:
+Automatic diarization often splits one person into several labels (e.g. Participant 1, 2 and 4 may be the same person).
+- Use greetings, turn-taking and who is being addressed to infer the real name of EVERY "Participant X" in the text.
+- If two people share a first name, tell them apart when the context allows it (e.g. "Michael 1", "Michael 2").
+- Do NOT invent names that are not mentioned. If a name cannot be known, leave that label out of the list.
+- Write ALL replacements using exactly this format (one line per label):
+
+===RENAMES===
+Participant X = Real Name
+===END_RENAMES===
+
+TASK 2 - MINUTES WITH SMART CORRECTION:
+Below ===END_RENAMES===, write clear meeting minutes in Markdown using the real names you identified.
+- The transcript comes from audio and contains phonetic errors in technical terms, acronyms, tools and proper names.
+- Use the professional context of the conversation to infer and fix those terms, unifying names and technical terms.
+- Write the minutes in the same language as the transcript.
+
+Include these sections:
+- **Executive summary** (2-4 lines)
+- **Topics discussed** (concrete bullet points)
+- **Agreements and action items** (with the real owner)
+
+Do not add greetings or comments outside this format. Do not use tools: answer with text only.
+
+TRANSCRIPT:
+{transcript}
+"""
+
+SUMMARY_ES = """Analiza esta transcripción automática de una reunión de trabajo en español.
+
+TAREA 1 - IDENTIFICACIÓN DE TODOS LOS PARTICIPANTES:
+La diarización automática suele dividir a una misma persona en varias etiquetas (por ejemplo, Participante 1, 2 y 4 pueden ser la misma persona).
+- Revisa los saludos, turnos de palabra y a quién se dirigen para deducir el nombre real de CADA "Participante X" que aparezca en el texto.
+- Si dos personas comparten el mismo nombre de pila, diferéncialas si el contexto lo permite (ej. "Miguel 1", "Miguel 2").
+- NO inventes nombres que no se mencionen en la conversación. Si de alguno es imposible saber el nombre, déjalo fuera de la lista.
+- Escribe TODOS los reemplazos encontrados usando exactamente este formato (una línea por cada etiqueta):
+
+===RENAMES===
+Participante X = Nombre Real
+===END_RENAMES===
+
+TAREA 2 - MINUTA CON CORRECCIÓN INTELIGENTE:
+Debajo de ===END_RENAMES===, redacta una minuta clara en Markdown usando los nombres reales identificados.
+- La transcripción proviene de audio y contiene errores fonéticos en términos técnicos, siglas, herramientas o nombres propios.
+- Usa el contexto profesional de la conversación para inferir y corregir esos términos en la minuta, unificando nombres propios y términos técnicos.
+
+Incluye estas secciones:
+- **Resumen ejecutivo** (2-4 líneas)
+- **Temas tratados** (viñetas concretas)
+- **Acuerdos y pendientes** (indicando el responsable real)
+
+No agregues saludos ni comentarios fuera de este formato. No uses herramientas: responde sólo con texto.
+
+TRANSCRIPCIÓN:
+{transcript}
+"""
+
+DEFAULTS = {"summary": {"en": SUMMARY_EN, "es": SUMMARY_ES}}
+_TRANSCRIPT_HEADER = {"en": "TRANSCRIPT", "es": "TRANSCRIPCIÓN"}
+
+
+def prompt_file(name: str, lang: str):
+    return PROMPTS_DIR / f"{name}.{lang}.md"
+
+
+def default_prompt(name: str, lang: str) -> str:
+    return DEFAULTS[name].get(lang, DEFAULTS[name]["en"])
+
+
+def raw_prompt(name: str, lang: str) -> str:
+    """The user's template from ~/.config/local-transcriptor/prompts/<name>.<lang>.md or the default."""
+    p = prompt_file(name, lang)
+    return p.read_text(encoding="utf-8") if p.exists() else default_prompt(name, lang)
+
+
+def load_prompt(name: str, lang: str) -> str:
+    """Template ready for ``.format(transcript=...)``.
+
+    It must contain ``{transcript}``; every other brace is escaped automatically.
+    """
+    text = raw_prompt(name, lang)
+    if "{transcript}" not in text:
+        text += f"\n\n{_TRANSCRIPT_HEADER.get(lang, 'TRANSCRIPT')}:\n{{transcript}}\n"
+    return text.replace("{", "{{").replace("}", "}}").replace("{{transcript}}", "{transcript}")
+
+
+def save_prompt(name: str, lang: str, text: str) -> None:
+    PROMPTS_DIR.mkdir(parents=True, exist_ok=True)
+    if text.strip() == default_prompt(name, lang).strip():
+        prompt_file(name, lang).unlink(missing_ok=True)
+    else:
+        prompt_file(name, lang).write_text(text, encoding="utf-8")
+
+
+# ===RENAMES=== (current) or ===REEMPLAZOS=== (prompts customized for earlier versions).
+_REPL = re.compile(r"===(?:RENAMES|REEMPLAZOS)===\s*(.*?)\s*===(?:END_RENAMES|FIN_REEMPLAZOS)===", re.DOTALL)
+_LABEL = re.compile(r"^(participant|participante)\b", re.IGNORECASE)
+
+
+def parse_summary(output: str) -> tuple[dict[str, str], str]:
+    """Return ({"Participant 1": "Ana"}, minutes_markdown)."""
+    text = output.strip()
+    start = re.search(r"===(?:RENAMES|REEMPLAZOS)===", text)
+    if start:
+        text = text[start.start():]
+    m = _REPL.search(text)
+    if not m:
+        return {}, text
+    repl: dict[str, str] = {}
+    for line in m.group(1).splitlines():
+        if "=" not in line:
+            continue
+        old, new = (x.strip().strip("[]").strip("-* ") for x in line.split("=", 1))
+        if old and new and old != new and _LABEL.match(old):
+            repl[old] = new
+    return repl, text[m.end():].strip()

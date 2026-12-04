@@ -1,0 +1,21 @@
+Package: local-transcriptor
+Version: @VERSION@
+Section: sound
+Priority: optional
+Architecture: @ARCH@
+Installed-Size: @SIZE@
+Depends: python3 (>= 3.11), python3-venv, python3-pip, pulseaudio-utils, libnotify-bin, wl-clipboard,
+ libxcb-cursor0, libegl1, libgl1, libxkbcommon-x11-0, libfontconfig1, libdbus-1-3, ca-certificates
+Recommends: ydotool, gnome-shell-extension-appindicator
+Suggests: intel-npu-driver, ollama
+Maintainer: @MAINTAINER@
+Homepage: https://github.com/lordlouis/local-transcriptor
+Description: Local dictation and meeting transcription on NPU/CPU with LLM summaries
+ Local Transcriptor transcribes your voice and system audio (video calls) with
+ Whisper accelerated by OpenVINO on the Intel NPU (or GPU/CPU), identifies
+ speakers, detects when the microphone is off and writes meeting minutes with
+ Goose, Ollama, any OpenAI-compatible API or a CLI such as Claude Code.
+ It has a tray icon, global shortcuts and an English/Spanish interface.
+ .
+ Installation creates a Python environment in /opt/local-transcriptor/venv with
+ dependencies downloaded from PyPI. Models are downloaded on first use.

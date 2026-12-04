@@ -1,0 +1,112 @@
+"""Transcript model and file writing."""
+from __future__ import annotations
+
+import datetime as dt
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+# Text written *into* transcript files follows the speech language, not the UI language.
+CONTENT = {
+    "en": {"you": "You", "system": "System", "participant": "Participant", "transcript": "Transcript",
+           "summary": "Summary", "meeting": "meeting", "dictation": "dictation"},
+    "es": {"you": "Tú", "system": "Sistema", "participant": "Participante", "transcript": "Transcripción",
+           "summary": "Minuta", "meeting": "reunion", "dictation": "dictado"},
+}
+
+
+def content_text(lang: str, key: str) -> str:
+    return CONTENT.get(lang, CONTENT["en"])[key]
+
+
+@dataclass
+class Segment:
+    ts: str
+    channel: str  # mic | system | dictation
+    speaker: str
+    text: str
+    emb: np.ndarray | None = field(default=None, repr=False)
+    dur: float = 0.0
+    stt_seconds: float = 0.0
+
+    def line(self) -> str:
+        return f"[{self.ts}] [{self.speaker}] {self.text}"
+
+
+class Transcript:
+    def __init__(self, out_dir: str | Path, kind: str = "meeting", lang: str = "en"):
+        self.started = dt.datetime.now()
+        self.kind = kind
+        self.lang = lang
+        self.segments: list[Segment] = []
+        self.summary: str = ""
+        out = Path(out_dir).expanduser()
+        out.mkdir(parents=True, exist_ok=True)
+        self.path = out / f"{content_text(lang, kind)}_{self.started:%Y-%m-%d_%H-%M-%S}.md"
+        self._fh = None
+
+    _LINE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s*\[([^\]]+)\]\s*(.*?)\s*$")
+    # "## Minuta" (Spanish / legacy transcribir_sistema.py) or "## Summary".
+    _SUMMARY = re.compile(r"^(?:-{3,}|={20,})\s*\n+##\s*(?:Minuta|Summary)[^\n]*\n", re.MULTILINE)
+
+    @classmethod
+    def from_file(cls, path: str | Path, mic_labels: tuple[str, ...] = ("You", "Tú")) -> "Transcript":
+        """Load an existing transcript (current format or the legacy transcribir_sistema.py one)."""
+        path = Path(path)
+        tr = cls.__new__(cls)
+        tr.started = dt.datetime.fromtimestamp(path.stat().st_mtime)
+        tr.kind, tr.lang, tr.path, tr._fh, tr.segments = "meeting", "en", path, None, []
+        content = path.read_text(encoding="utf-8")
+        if content.startswith(f"# {CONTENT['es']['transcript']}"):
+            tr.lang = "es"
+        parts = cls._SUMMARY.split(content, maxsplit=1)
+        for line in parts[0].splitlines():
+            m = cls._LINE.match(line.rstrip())
+            if m:
+                ch = "mic" if m.group(2) in mic_labels else "system"
+                tr.segments.append(Segment(m.group(1), ch, m.group(2), m.group(3)))
+        tr.summary = parts[1].strip() if len(parts) > 1 else ""
+        return tr
+
+    def _header(self) -> str:
+        return f"# {content_text(self.lang, 'transcript')} · {self.started:%Y-%m-%d %H:%M}\n\n"
+
+    def add(self, seg: Segment) -> None:
+        self.segments.append(seg)
+        if self._fh is None:
+            self._fh = open(self.path, "a", encoding="utf-8")
+            self._fh.write(self._header())
+        self._fh.write(seg.line() + "  \n")
+        self._fh.flush()
+
+    def text(self) -> str:
+        return "\n".join(s.line() for s in self.segments)
+
+    def rename_speakers(self, mapping: dict[str, str]) -> None:
+        for s in self.segments:
+            if s.speaker in mapping:
+                s.speaker = mapping[s.speaker]
+
+    def speakers(self) -> list[str]:
+        seen: dict[str, None] = {}
+        for s in self.segments:
+            seen.setdefault(s.speaker, None)
+        return list(seen)
+
+    def rewrite(self) -> Path:
+        """Rewrite the whole file (after merging speakers or adding the summary)."""
+        self.close()
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(self._header())
+            for s in self.segments:
+                f.write(s.line() + "  \n")
+            if self.summary:
+                f.write(f"\n\n---\n\n## {content_text(self.lang, 'summary')}\n\n" + self.summary.strip() + "\n")
+        return self.path
+
+    def close(self) -> None:
+        if self._fh:
+            self._fh.close()
+            self._fh = None

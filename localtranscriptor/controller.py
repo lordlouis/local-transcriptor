@@ -1,0 +1,358 @@
+"""Orchestrator: capture -> VAD (CPU) -> Whisper (NPU) -> transcript -> LLM.
+
+Exposes Qt signals so the UI, tray and notifications react without blocking. All
+heavy work runs in threads.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import threading
+import time
+from concurrent.futures import Future, ThreadPoolExecutor
+
+from PySide6.QtCore import QObject, Signal
+
+from .audio import devices
+from .audio.capture import AudioCapture, SignalWatchdog
+from .audio.segmenter import VADSegmenter
+from .audio.vad import create_vad, rms_level
+from . import APP_NAME
+from .config import AppConfig
+from .i18n import tr as _
+from .llm.backends import create_client
+from .llm.clients import LLMClient, LLMError
+from .llm.prompts import load_prompt, parse_summary
+from .output import deliver
+from .stt.engines import ModelMissing, STTEngine, clean_text, create_engine
+from .transcript import Segment, Transcript, content_text
+
+IDLE, DICTATION, MEETING, PROCESSING = "idle", "dictation", "meeting", "processing"
+
+
+class Controller(QObject):
+    stt_ready = Signal(str, str)  # name, device
+    stt_error = Signal(str)
+    model_missing = Signal(str)  # expected model path
+    mic_state = Signal(object)  # devices.MicState
+    level = Signal(str, float, float)  # channel, level 0..1, speech prob
+    segment = Signal(object)  # Segment
+    mode_changed = Signal(str)
+    status = Signal(str)
+    notify = Signal(str, str)
+    dictation_done = Signal(str, str)
+    summary_started = Signal(str)
+    summary_chunk = Signal(str)
+    summary_done = Signal(str, str)  # minutes, file path
+    summary_error = Signal(str)
+    speakers_changed = Signal()
+
+    def __init__(self, cfg: AppConfig):
+        super().__init__()
+        self.cfg = cfg
+        self.mode = IDLE
+        self.stt: STTEngine | None = None
+        self.vad_name = ""
+        self.transcript: Transcript | None = None
+        self.last_transcript: Transcript | None = None
+        self._stt_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stt")
+        self._pipe_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pipe")
+        self._captures: list[AudioCapture] = []
+        self._segmenters: list[VADSegmenter] = []
+        self._pending: list[Future] = []
+        self._dictation_futures: list[Future] = []
+        self._speaker_id = None
+        self._llm: LLMClient | None = None
+        self._level_t: dict[str, float] = {}
+        self._lock = threading.Lock()
+        self.mic = devices.MicMonitor(self._on_mic_state, cfg.audio.mic_source)
+
+    # ------------------------------------------------------------ startup
+    def start(self) -> None:
+        self.mic.start()
+        threading.Thread(target=self._load_stt, name="stt-load", daemon=True).start()
+
+    def _load_stt(self) -> None:
+        self.status.emit(_("Loading speech engine…"))
+        try:
+            self.stt = create_engine(self.cfg)
+            self.stt_ready.emit(self.stt.name, self.stt.device)
+            self.status.emit(_("Ready · {engine}", engine=self.stt.name))
+        except ModelMissing as exc:
+            self.status.emit(_("The speech model has not been downloaded"))
+            self.model_missing.emit(str(exc))
+        except Exception as exc:  # noqa: BLE001
+            self.stt_error.emit(str(exc))
+            self.status.emit(_("STT error: {error}", error=exc))
+
+    def reload_stt(self) -> None:
+        if self.stt:
+            self.stt.close()
+            self.stt = None
+        threading.Thread(target=self._load_stt, daemon=True).start()
+
+    def shutdown(self) -> None:
+        self._stop_captures()
+        self.mic.stop()
+        if self._llm:
+            self._llm.cancel()
+        self._stt_pool.shutdown(wait=False, cancel_futures=True)
+        self._pipe_pool.shutdown(wait=False, cancel_futures=True)
+        if self.transcript:
+            self.transcript.rewrite()
+
+    # ------------------------------------------------------------ microphone
+    def _on_mic_state(self, st: devices.MicState) -> None:
+        self.mic_state.emit(st)
+        if self.mode == DICTATION and st.is_off:
+            self.notify.emit(_("Microphone off"), _("{state}. Dictation is not receiving audio.", state=st.describe()))
+
+    def _mic_off_guard(self) -> bool:
+        st = self.mic.refresh()
+        if st.muted or st.volume_pct == 0 or not st.available:
+            self.notify.emit(_("Microphone off"), _("{state}. Turn it on to dictate.", state=st.describe()))
+            return True
+        return False
+
+    def _set_mode(self, m: str) -> None:
+        self.mode = m
+        self.mode_changed.emit(m)
+
+    def _emit_level(self, ch: str, block, prob: float) -> None:
+        now = time.monotonic()
+        if now - self._level_t.get(ch, 0) >= 0.06:
+            self._level_t[ch] = now
+            self.level.emit(ch, rms_level(block), prob)
+
+    # ------------------------------------------------------------ dictation
+    def toggle_dictation(self) -> None:
+        if self.mode == DICTATION:
+            self.stop_dictation()
+        elif self.mode == IDLE:
+            self.start_dictation()
+        else:
+            self.notify.emit(APP_NAME, _("A meeting transcription is in progress."))
+
+    def start_dictation(self) -> None:
+        if self.stt is None:
+            self.notify.emit(APP_NAME, _("The speech engine is still loading…"))
+            return
+        if self._mic_off_guard():
+            return
+        a = self.cfg.audio
+        self._dictation_futures = []
+        seg = VADSegmenter(
+            create_vad(), lambda pcm: self._dictation_futures.append(self._stt_pool.submit(self._stt, pcm)),
+            threshold=a.vad_threshold, silence_sec=a.dictation_silence_sec, max_sec=a.max_segment_sec,
+        )
+        wd = SignalWatchdog(a.dead_signal_sec, self.mic.set_no_signal)
+
+        def on_block(block):
+            wd.feed(block)
+            prob = seg.feed(block)
+            self._emit_level("mic", block, prob)
+
+        cap = AudioCapture(devices.resolve_mic(a.mic_source), on_block, "mic")
+        self._captures, self._segmenters = [cap], [seg]
+        cap.start()
+        self._set_mode(DICTATION)
+        self.notify.emit(_("Dictation"), _("Listening… press the shortcut again to finish"))
+
+    def stop_dictation(self) -> None:
+        self._stop_captures()
+        self._set_mode(PROCESSING)
+        futures = list(self._dictation_futures)
+        threading.Thread(target=self._finish_dictation, args=(futures,), daemon=True).start()
+
+    def _finish_dictation(self, futures: list[Future]) -> None:
+        parts = []
+        for f in futures:
+            try:
+                t = f.result(timeout=120)
+                if t:
+                    parts.append(t)
+            except Exception as exc:  # noqa: BLE001
+                self.status.emit(_("STT error: {error}", error=exc))
+        text = " ".join(parts).strip()
+        self.mic.set_no_signal(False)
+        if text:
+            d = self.cfg.dictation
+            how = deliver(text, d.output, d.xkb_layout, d.xkb_variant)
+            self.segment.emit(Segment(dt.datetime.now().strftime("%H:%M:%S"), "dictation", _("Dictation"), text))
+            self.dictation_done.emit(text, how)
+        else:
+            self.notify.emit(_("Dictation"), _("No speech detected"))
+        self._set_mode(IDLE)
+
+    def _stt(self, pcm: bytes) -> str:
+        assert self.stt
+        return clean_text(self.stt.transcribe(pcm, self.cfg.stt.language).text)
+
+    # ------------------------------------------------------------ meeting
+    def toggle_meeting(self, include_mic: bool = True) -> None:
+        if self.mode == MEETING:
+            self.stop_meeting()
+        elif self.mode == IDLE:
+            self.start_meeting(include_mic)
+        else:
+            self.notify.emit(APP_NAME, _("Finish the current dictation first."))
+
+    def start_meeting(self, include_mic: bool = True) -> None:
+        if self.stt is None:
+            self.notify.emit(APP_NAME, _("The speech engine is still loading…"))
+            return
+        a = self.cfg.audio
+        self.transcript = Transcript(self.cfg.output_path, "meeting", self.cfg.content_language)
+        self._pending = []
+        if self.cfg.diarization.enabled and self._speaker_id is None:
+            threading.Thread(target=self._load_diarization, daemon=True).start()
+
+        channels = [("system", devices.resolve_monitor(a.system_sink))]
+        if include_mic:
+            channels.insert(0, ("mic", devices.resolve_mic(a.mic_source)))
+            st = self.mic.refresh()
+            if st.is_off:
+                self.notify.emit(_("Microphone off"),
+                                 _("{state}. System audio will be transcribed; your voice is added once the mic is on.",
+                                   state=st.describe()))
+        self._captures, self._segmenters = [], []
+        for ch, dev in channels:
+            self._add_channel(ch, dev)
+        self._set_mode(MEETING)
+        self.status.emit(_("Recording meeting → {path}", path=self.transcript.path))
+
+    def _add_channel(self, ch: str, dev: str) -> None:
+        a = self.cfg.audio
+        ts_holder = {"t": None}
+        seg = VADSegmenter(
+            create_vad(),
+            lambda pcm, ch=ch: self._pending.append(self._pipe_pool.submit(self._meeting_task, ch, pcm, ts_holder["t"])),
+            threshold=a.vad_threshold, silence_sec=a.silence_sec, max_sec=a.max_segment_sec,
+        )
+        wd = SignalWatchdog(a.dead_signal_sec, self.mic.set_no_signal) if ch == "mic" else None
+
+        def on_block(block):
+            if wd:
+                wd.feed(block)
+            was = seg.speaking
+            prob = seg.feed(block)
+            if seg.speaking and not was:
+                ts_holder["t"] = dt.datetime.now().strftime("%H:%M:%S")
+            self._emit_level(ch, block, prob)
+
+        cap = AudioCapture(dev, on_block, ch)
+        cap.start()
+        self._captures.append(cap)
+        self._segmenters.append(seg)
+        self.vad_name = getattr(seg.vad, "name", "")
+
+    def _load_diarization(self) -> None:
+        try:
+            from .stt.diarization import SpeakerIdentifier
+
+            d = self.cfg.diarization
+            self.status.emit(_("Loading speaker identification (CPU)…"))
+            self._speaker_id = SpeakerIdentifier(
+                str(self.cfg.ecapa_path), d.speaker_threshold, threads=self.cfg.cpu_threads,
+                prefix=content_text(self.cfg.content_language, "participant"))
+            self.status.emit(_("Speaker identification ready"))
+        except Exception as exc:  # noqa: BLE001
+            self.status.emit(_("Speaker identification disabled: {error}", error=exc))
+            self.cfg.diarization.enabled = False
+
+    def _meeting_task(self, ch: str, pcm: bytes, ts: str | None) -> None:
+        ts = ts or dt.datetime.now().strftime("%H:%M:%S")
+        a = self.cfg.audio
+        emb, dur, speaker = None, len(pcm) / 32000, self.cfg.mic_label if ch == "mic" else self.cfg.system_label
+        if ch == "system" and self._speaker_id is not None:
+            try:
+                emb, dur = self._speaker_id.embedding(pcm)  # CPU, in parallel with the NPU
+                with self._lock:
+                    speaker = self._speaker_id.identify(emb, dur, self.cfg.system_label)
+            except Exception as exc:  # noqa: BLE001
+                self.status.emit(_("Voice embedding failed: {error}", error=exc))
+        try:
+            assert self.stt
+            res = self.stt.transcribe(pcm, self.cfg.stt.language)
+        except Exception as exc:  # noqa: BLE001
+            self.status.emit(_("STT error: {error}", error=exc))
+            return
+        text = clean_text(res.text)
+        if not text or self.transcript is None:
+            return
+        seg = Segment(ts, ch, speaker, text, emb, dur, res.seconds)
+        with self._lock:
+            self.transcript.add(seg)
+        self.segment.emit(seg)
+
+    def stop_meeting(self) -> None:
+        self._stop_captures()
+        self._set_mode(PROCESSING)
+        threading.Thread(target=self._finish_meeting, daemon=True).start()
+
+    def _finish_meeting(self) -> None:
+        self.status.emit(_("Processing pending segments…"))
+        for f in list(self._pending):
+            try:
+                f.result(timeout=180)
+            except Exception:  # noqa: BLE001
+                pass
+        tr = self.transcript
+        self.transcript = None
+        self.mic.set_no_signal(False)
+        if tr is None or not tr.segments:
+            self.status.emit(_("No speech was transcribed in the meeting"))
+            self._set_mode(IDLE)
+            return
+        if self._speaker_id is not None:
+            from .stt.diarization import consolidate
+
+            n = consolidate(tr.segments, self.cfg.diarization.cluster_distance,
+                            content_text(tr.lang, "participant"))
+            if n:
+                self.status.emit(_("Merged into {n} participants", n=n))
+                self.speakers_changed.emit()
+            self._speaker_id.speakers.clear()
+        path = tr.rewrite()
+        self.last_transcript = tr
+        self.notify.emit(_("Meeting saved"), str(path))
+        self._set_mode(IDLE)
+        if self.cfg.llm.auto_summary:
+            self.summarize(tr)
+
+    def _stop_captures(self) -> None:
+        for c in self._captures:
+            c.stop()
+        for s in self._segmenters:
+            s.flush()
+        self._captures, self._segmenters = [], []
+
+    # ------------------------------------------------------------ LLM
+    def summarize(self, tr: Transcript | None = None) -> None:
+        tr = tr or self.transcript or self.last_transcript
+        if tr is None or not tr.segments:
+            self.summary_error.emit(_("There is no transcript to summarize"))
+            return
+        threading.Thread(target=self._summarize, args=(tr,), name="llm", daemon=True).start()
+
+    def cancel_summary(self) -> None:
+        if self._llm:
+            self._llm.cancel()
+
+    def _summarize(self, tr: Transcript) -> None:
+        try:
+            self._llm = create_client(self.cfg.llm)
+            self.summary_started.emit(self._llm.label)
+            prompt = load_prompt("summary", tr.lang).format(transcript=tr.text())
+            out = self._llm.complete(prompt, self.summary_chunk.emit)
+        except (LLMError, OSError) as exc:
+            self.summary_error.emit(str(exc))
+            return
+        finally:
+            self._llm = None
+        repl, minutes = parse_summary(out)
+        if repl:
+            tr.rename_speakers(repl)
+            self.speakers_changed.emit()
+        tr.summary = minutes
+        path = tr.rewrite() if tr is not self.transcript else tr.path
+        self.summary_done.emit(minutes, str(path))

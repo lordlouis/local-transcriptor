@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-transcriptor"
+version = "0.1.0"
+description = "Local dictation and meeting transcription for Ubuntu on NPU/CPU/GPU (OpenVINO) with LLM summaries"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "PySide6-Essentials>=6.7",
+    "numpy>=1.26",
+    "httpx>=0.27",
+    "PyYAML>=6",
+]
+
+[project.urls]
+Homepage = "https://github.com/lordlouis/local-transcriptor"
+
+[project.optional-dependencies]
+# Local acceleration (OpenVINO Whisper on NPU/GPU/CPU, ONNX VAD)
+npu = ["openvino>=2025.0", "openvino-genai>=2025.0", "onnxruntime>=1.17"]
+diarization = ["torch", "speechbrain>=1.0", "scipy"]
+dev = ["pytest"]
+
+[project.scripts]
+local-transcriptor = "localtranscriptor.__main__:main"
+local-transcriptor-ctl = "localtranscriptor.ctl:main"
+
+[tool.setuptools.packages.find]
+include = ["localtranscriptor*"]
+
+[tool.setuptools.package-data]
+localtranscriptor = ["data/*.onnx", "data/*.txt"]

@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+# Close running instances before upgrading/removing.
+pkill -f "/opt/local-transcriptor/venv/bin/local-transcriptor" 2>/dev/null || true
+exit 0

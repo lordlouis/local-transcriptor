@@ -1,0 +1,162 @@
+"""Persistent settings in ~/.config/local-transcriptor/config.json."""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+from . import APP_ID
+
+CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / APP_ID
+CONFIG_FILE = CONFIG_DIR / "config.json"
+DATA_DIR = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / APP_ID
+PROMPTS_DIR = CONFIG_DIR / "prompts"
+RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
+
+SAMPLE_RATE = 16000
+
+
+@dataclass
+class STTConfig:
+    # auto: use the HTTP server if it answers, otherwise load Whisper in this process.
+    backend: str = "auto"  # auto | local | remote
+    # Catalog model (see models.py); downloaded into models_dir when missing.
+    model_id: str = "whisper-large-v3-turbo-int8-ov"
+    # Explicit path to an existing OpenVINO model (takes precedence over model_id).
+    model_path: str = ""
+    device: str = "AUTO"  # AUTO (NPU>GPU>CPU) | NPU | GPU | CPU
+    remote_url: str = "http://127.0.0.1:8181/v1/audio/transcriptions"
+    language: str = "es"  # Whisper language code; "" = auto-detect
+
+
+@dataclass
+class AudioConfig:
+    mic_source: str = ""  # "" = PipeWire default source
+    system_sink: str = ""  # "" = default output (+ .monitor)
+    vad_threshold: float = 0.5
+    silence_sec: float = 0.8
+    max_segment_sec: float = 25.0
+    dictation_silence_sec: float = 0.6
+    # Seconds of exact digital silence (all samples = 0) to consider the mic switched off.
+    dead_signal_sec: float = 1.5
+    mic_label: str = ""  # "" = "You"/"Tú" depending on the language
+    system_label: str = ""  # "" = "System"/"Sistema"
+
+
+@dataclass
+class DiarizationConfig:
+    enabled: bool = True
+    speaker_threshold: float = 0.40
+    cluster_distance: float = 0.58
+    model_dir: str = ""  # "" = <models_dir>/ecapa-voxceleb (downloaded on demand)
+
+
+@dataclass
+class LLMConfig:
+    # auto | goose | ollama | openai | command   (see llm/backends.py)
+    # auto = first available: Goose > Ollama > OpenAI-compatible server > CLI command.
+    backend: str = "auto"
+    provider: str = ""  # "" = the backend's default (e.g. the provider configured in Goose)
+    model: str = ""
+    auto_summary: bool = True
+    temperature: float = 0.3
+    ollama_url: str = ""  # "" = $OLLAMA_HOST or http://127.0.0.1:11434
+    # Probe well-known local OpenAI-compatible servers (LM Studio, llama.cpp, vLLM, Jan…).
+    scan_local_servers: bool = True
+    # Extra OpenAI-compatible providers: [{"name", "base_url", "models", "api_key_env"}]
+    extra_providers: list = field(default_factory=list)
+    # Custom CLI for the "command" backend; prompt goes to stdin. {model} is replaced.
+    command: str = ""
+    # Read API keys from ~/.config/goose/secrets.yaml (e.g. MYPROVIDER_API_KEY).
+    use_goose_secrets: bool = True
+
+
+@dataclass
+class DictationConfig:
+    # type = type it like a keyboard (dotool/ydotool); clipboard = copy; both
+    output: str = "type"
+    xkb_layout: str = ""  # "" = detect from GNOME (org.gnome.desktop.input-sources)
+    xkb_variant: str = ""
+
+
+@dataclass
+class AppConfig:
+    stt: STTConfig = field(default_factory=STTConfig)
+    audio: AudioConfig = field(default_factory=AudioConfig)
+    diarization: DiarizationConfig = field(default_factory=DiarizationConfig)
+    llm: LLMConfig = field(default_factory=LLMConfig)
+    dictation: DictationConfig = field(default_factory=DictationConfig)
+    ui_language: str = "auto"  # auto | en | es
+    output_dir: str = ""  # "" = ~/Transcripts (English) or ~/Transcripciones (Spanish)
+    models_dir: str = ""  # "" = ~/.local/share/local-transcriptor/models
+    cpu_threads: int = 4  # threads for VAD / voice embeddings (leave CPU for the system)
+    start_hidden: bool = True
+
+    # ------------------------------------------------------------------
+    @property
+    def models_path(self) -> Path:
+        return Path(self.models_dir).expanduser() if self.models_dir else DATA_DIR / "models"
+
+    @property
+    def ecapa_path(self) -> Path:
+        d = self.diarization.model_dir
+        return Path(d).expanduser() if d else self.models_path / "ecapa-voxceleb"
+
+    @property
+    def output_path(self) -> Path:
+        if self.output_dir:
+            return Path(self.output_dir).expanduser()
+        from .i18n import language
+
+        return Path.home() / ("Transcripciones" if language() == "es" else "Transcripts")
+
+    @property
+    def content_language(self) -> str:
+        from .i18n import content_language
+
+        return content_language(self.stt.language)
+
+    @property
+    def mic_label(self) -> str:
+        from .transcript import content_text
+
+        return self.audio.mic_label or content_text(self.content_language, "you")
+
+    @property
+    def system_label(self) -> str:
+        from .transcript import content_text
+
+        return self.audio.system_label or content_text(self.content_language, "system")
+
+    @staticmethod
+    def exists() -> bool:
+        return CONFIG_FILE.exists()
+
+    @classmethod
+    def load(cls) -> "AppConfig":
+        cfg = cls()
+        if CONFIG_FILE.exists():
+            try:
+                _merge(cfg, json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
+            except (json.JSONDecodeError, OSError) as exc:  # corrupt config: keep defaults
+                print(f"[{APP_ID}] invalid config, using defaults: {exc}")
+        return cfg
+
+    def save(self) -> None:
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = CONFIG_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(asdict(self), indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(CONFIG_FILE)
+
+
+def _merge(obj, data: dict) -> None:
+    for f in fields(obj):
+        if f.name not in data:
+            continue
+        cur = getattr(obj, f.name)
+        val = data[f.name]
+        if hasattr(cur, "__dataclass_fields__") and isinstance(val, dict):
+            _merge(cur, val)
+        else:
+            setattr(obj, f.name, val)

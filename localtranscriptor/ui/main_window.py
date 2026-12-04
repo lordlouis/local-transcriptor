@@ -1,0 +1,274 @@
+"""Main window: live transcript + LLM panel."""
+from __future__ import annotations
+
+import html
+import subprocess
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction, QKeySequence, QTextCursor
+from PySide6.QtWidgets import (
+    QCheckBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton, QSplitter, QTextBrowser,
+    QToolButton, QVBoxLayout, QWidget,
+)
+
+from .. import APP_NAME
+from ..controller import DICTATION, IDLE, MEETING, PROCESSING, Controller
+from ..hardware import detect
+from ..i18n import tr as _
+from ..transcript import CONTENT, Segment, Transcript
+from .icons import state_icon
+from .llm_panel import LLMPanel
+from .widgets import LevelMeter, MicIndicator
+
+SPEAKER_COLORS = ["#4f8cff", "#e67e22", "#16a085", "#c0392b", "#8e44ad", "#2c3e50", "#d35400", "#27ae60"]
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, ctl: Controller, on_settings):
+        super().__init__()
+        self.ctl = ctl
+        self.cfg = ctl.cfg
+        self.on_settings = on_settings
+        self.on_doctor = lambda: None  # set by app.py
+        self.on_setup = lambda: None
+        self._speaker_colors: dict[str, str] = {}
+        self.setWindowTitle(f"{APP_NAME} · " + _("Local transcription"))
+        self.setWindowIcon(state_icon("idle"))
+        self.resize(1180, 720)
+        self._build()
+        self._connect()
+
+    # ------------------------------------------------------------ UI
+    def _build(self) -> None:
+        central = QWidget()
+        root = QVBoxLayout(central)
+
+        bar = QHBoxLayout()
+        self.btn_dict = QPushButton()
+        self.btn_dict.setToolTip(_("Dictate into the focused application (also with the global shortcut)"))
+        self.btn_meet = QPushButton()
+        self.chk_mic = QCheckBox(_("Include my microphone"))
+        self.chk_mic.setChecked(True)
+        for b in (self.btn_dict, self.btn_meet):
+            b.setMinimumHeight(38)
+        self.mic_ind = MicIndicator()
+        self.lbl_engine = QLabel(_("Engine: loading…"))
+        self.lbl_engine.setStyleSheet("color:palette(mid);")
+        bar.addWidget(self.btn_dict)
+        bar.addWidget(self.btn_meet)
+        bar.addWidget(self.chk_mic)
+        bar.addSpacing(12)
+        bar.addWidget(self.mic_ind)
+        bar.addStretch(1)
+        bar.addWidget(self.lbl_engine)
+        root.addLayout(bar)
+
+        meters = QHBoxLayout()
+        self.m_mic = LevelMeter(_("Microphone"))
+        self.m_sys = LevelMeter(_("System"))
+        for m in (self.m_mic, self.m_sys):
+            m.threshold = self.cfg.audio.vad_threshold
+            meters.addWidget(m)
+        root.addLayout(meters)
+
+        split = QSplitter(Qt.Horizontal)
+        left = QWidget()
+        ll = QVBoxLayout(left)
+        ll.setContentsMargins(0, 0, 0, 0)
+        hdr = QHBoxLayout()
+        self.lbl_file = QLabel(_("Live transcript"))
+        self.lbl_file.setStyleSheet("font-weight:600;")
+        self.btn_clear = QToolButton(text=_("Clear"))
+        self.btn_copy = QToolButton(text=_("Copy"))
+        hdr.addWidget(self.lbl_file)
+        hdr.addStretch(1)
+        hdr.addWidget(self.btn_copy)
+        hdr.addWidget(self.btn_clear)
+        ll.addLayout(hdr)
+        self.view = QTextBrowser()
+        self.view.setOpenExternalLinks(True)
+        self.view.setStyleSheet("font-size:14px;")
+        ll.addWidget(self.view)
+        split.addWidget(left)
+
+        right = QWidget()
+        rl = QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        self.llm = LLMPanel(self.cfg)
+        brow = QHBoxLayout()
+        self.btn_sum = QPushButton(_("Generate summary"))
+        self.btn_cancel = QPushButton(_("Cancel"))
+        self.btn_cancel.setEnabled(False)
+        self.btn_open = QPushButton(_("Open file"))
+        brow.addWidget(self.btn_sum)
+        brow.addWidget(self.btn_cancel)
+        brow.addWidget(self.btn_open)
+        self.llm.layout().addRow(brow)
+        rl.addWidget(self.llm)
+        self.summary = QTextBrowser()
+        self.summary.setOpenExternalLinks(True)
+        self.summary.setPlaceholderText(_("The summary will appear here while it is generated…"))
+        rl.addWidget(self.summary, 1)
+        split.addWidget(right)
+        split.setSizes([700, 480])
+        root.addWidget(split, 1)
+        self.setCentralWidget(central)
+
+        hw = detect()
+        short = {"NPU": "NPU", "CPU": "CPU"}
+        devs = " · ".join(short.get(d, "iGPU" if "iGPU" in n else "dGPU" if "dGPU" in n else d)
+                          for d, n in hw.ov_devices.items())
+        lbl_hw = QLabel(_("Accelerators: {devices}", devices=devs or "CPU"))
+        lbl_hw.setToolTip(hw.summary())
+        self.statusBar().addPermanentWidget(lbl_hw)
+
+        m = self.menuBar().addMenu(_("&File"))
+        a_open = QAction(_("Open transcript to summarize…"), self, shortcut=QKeySequence.Open)
+        a_open.triggered.connect(self._open_transcript)
+        a_dir = QAction(_("Open transcripts folder"), self)
+        a_dir.triggered.connect(self._open_folder)
+        a_hide = QAction(_("Hide to tray"), self, shortcut=QKeySequence("Ctrl+W"))
+        a_hide.triggered.connect(self.hide)
+        m.addActions([a_open, a_dir])
+        m.addSeparator()
+        m.addAction(a_hide)
+        s = self.menuBar().addMenu(_("&Settings"))
+        a_pref = QAction(_("Preferences…"), self, shortcut=QKeySequence("Ctrl+,"))
+        a_pref.triggered.connect(self.on_settings)
+        a_doc = QAction(_("System diagnostics…"), self)
+        a_doc.triggered.connect(lambda: self.on_doctor())
+        a_setup = QAction(_("Speech model and setup wizard…"), self)
+        a_setup.triggered.connect(lambda: self.on_setup())
+        s.addActions([a_pref, a_doc, a_setup])
+
+    # ------------------------------------------------------------ signals
+    def _connect(self) -> None:
+        c = self.ctl
+        self.btn_dict.clicked.connect(c.toggle_dictation)
+        self.btn_meet.clicked.connect(lambda: c.toggle_meeting(self.chk_mic.isChecked()))
+        self.btn_sum.clicked.connect(lambda: c.summarize())
+        self.btn_cancel.clicked.connect(c.cancel_summary)
+        self.btn_open.clicked.connect(self._open_file)
+        self.btn_clear.clicked.connect(self.view.clear)
+        self.btn_copy.clicked.connect(lambda: self._copy(self.view.toPlainText()))
+
+        c.stt_ready.connect(lambda n, d: self.lbl_engine.setText(_("Engine: {name}", name=n)))
+        c.stt_error.connect(lambda e: (self.lbl_engine.setText(_("Engine: error")),
+                                       QMessageBox.warning(self, _("Speech engine"), e)))
+        c.mic_state.connect(self.mic_ind.set_state)
+        c.level.connect(self._on_level)
+        c.segment.connect(self._on_segment)
+        c.mode_changed.connect(self._on_mode)
+        c.status.connect(lambda s: self.statusBar().showMessage(s, 8000))
+        c.summary_started.connect(self._on_sum_start)
+        c.summary_chunk.connect(self._on_sum_chunk)
+        c.summary_done.connect(self._on_sum_done)
+        c.summary_error.connect(self._on_sum_error)
+        c.speakers_changed.connect(self._rerender)
+        self._on_mode(IDLE)
+
+    def _on_level(self, ch: str, level: float, prob: float) -> None:
+        (self.m_mic if ch == "mic" else self.m_sys).set_values(level, prob)
+
+    def _color(self, speaker: str) -> str:
+        if speaker in (self.cfg.mic_label, *(c["you"] for c in CONTENT.values())):
+            return "#2e7d32"
+        if speaker not in self._speaker_colors:
+            self._speaker_colors[speaker] = SPEAKER_COLORS[len(self._speaker_colors) % len(SPEAKER_COLORS)]
+        return self._speaker_colors[speaker]
+
+    def _seg_html(self, s: Segment) -> str:
+        return (f'<p style="margin:4px 0"><span style="color:gray">{s.ts}</span> '
+                f'<b style="color:{self._color(s.speaker)}">{html.escape(s.speaker)}</b>: '
+                f'{html.escape(s.text)}</p>')
+
+    def _on_segment(self, s: Segment) -> None:
+        sb = self.view.verticalScrollBar()
+        at_bottom = sb.value() >= sb.maximum() - 30
+        self.view.moveCursor(QTextCursor.End)
+        self.view.insertHtml(self._seg_html(s))
+        self.view.insertPlainText("\n")
+        if at_bottom:
+            sb.setValue(sb.maximum())
+
+    def _rerender(self) -> None:
+        tr = self.ctl.transcript or self.ctl.last_transcript
+        if tr:
+            self.view.setHtml("".join(self._seg_html(s) for s in tr.segments))
+            self.view.moveCursor(QTextCursor.End)
+
+    def _on_mode(self, mode: str) -> None:
+        self.setWindowIcon(state_icon(mode))
+        self.btn_dict.setText("■ " + _("Stop dictation") if mode == DICTATION else "🎙 " + _("Dictate"))
+        self.btn_meet.setText("■ " + _("Stop meeting") if mode == MEETING else "🖥 " + _("Transcribe meeting / system"))
+        self.btn_dict.setEnabled(mode in (IDLE, DICTATION))
+        self.btn_meet.setEnabled(mode in (IDLE, MEETING))
+        self.chk_mic.setEnabled(mode == IDLE)
+        red = "background:#e53935; color:white;"
+        self.btn_dict.setStyleSheet("font-weight:600; padding:0 16px;" + (red if mode == DICTATION else ""))
+        self.btn_meet.setStyleSheet("font-weight:600; padding:0 16px;" + (red if mode == MEETING else ""))
+        if mode == MEETING and self.ctl.transcript:
+            self.view.clear()
+            self._speaker_colors.clear()
+            self.lbl_file.setText("● " + _("Recording · {file}", file=self.ctl.transcript.path.name))
+        elif mode == PROCESSING:
+            self.lbl_file.setText(_("Processing…"))
+        elif mode == IDLE:
+            tr = self.ctl.last_transcript
+            self.lbl_file.setText(_("Transcript · {file}", file=tr.path.name) if tr else _("Live transcript"))
+
+    def _on_sum_start(self, label: str) -> None:
+        self.summary.setPlainText(_("Generating with {llm}…", llm=label) + "\n\n")
+        self.btn_sum.setEnabled(False)
+        self.btn_cancel.setEnabled(True)
+
+    def _on_sum_chunk(self, chunk: str) -> None:
+        self.summary.moveCursor(QTextCursor.End)
+        self.summary.insertPlainText(chunk)
+
+    def _on_sum_done(self, minutes: str, path: str) -> None:
+        self.summary.setMarkdown(minutes)
+        self.btn_sum.setEnabled(True)
+        self.btn_cancel.setEnabled(False)
+        self.statusBar().showMessage(_("Summary saved to {path}", path=path), 10000)
+
+    def _on_sum_error(self, err: str) -> None:
+        self.btn_sum.setEnabled(True)
+        self.btn_cancel.setEnabled(False)
+        self.summary.append(f"\n⚠ {err}")
+
+    # ------------------------------------------------------------ files
+    def _open_folder(self) -> None:
+        out = self.cfg.output_path
+        out.mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(["xdg-open", str(out)])
+
+    def _open_transcript(self) -> None:
+        path, _filter = QFileDialog.getOpenFileName(self, _("Open transcript"), str(self.cfg.output_path),
+                                                    _("Transcripts (*.md *.txt)"))
+        if not path:
+            return
+        labels = (self.cfg.mic_label, *(c["you"] for c in CONTENT.values()))
+        tr = Transcript.from_file(path, labels)
+        if not tr.segments:
+            QMessageBox.information(self, APP_NAME, _("The file has no lines formatted as [hh:mm:ss] [Speaker] text"))
+            return
+        self.ctl.last_transcript = tr
+        self._speaker_colors.clear()
+        self._rerender()
+        self.lbl_file.setText(_("Transcript · {file}", file=tr.path.name))
+        self.summary.setMarkdown(tr.summary or "")
+
+    def _open_file(self) -> None:
+        tr = self.ctl.transcript or self.ctl.last_transcript
+        if tr and tr.path.exists():
+            subprocess.Popen(["xdg-open", str(tr.path)])
+
+    def _copy(self, text: str) -> None:
+        from PySide6.QtGui import QGuiApplication
+
+        QGuiApplication.clipboard().setText(text)
+
+    def closeEvent(self, ev):  # noqa: N802 - closing = hide to tray
+        ev.ignore()
+        self.hide()
