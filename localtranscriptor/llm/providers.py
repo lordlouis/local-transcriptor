@@ -28,6 +28,12 @@ class Provider:
     source: str = ""  # goose | config | local | env | builtin | preset
     default_model: str = ""
     command: list[str] = field(default_factory=list)  # command backend: argv template
+    # Extra request fields per model, e.g. {"zai-org/GLM-5.3-Flash": {"reasoning_effort": "low"}};
+    # "*" applies to every model. Read from Goose custom providers or llm.extra_providers.
+    request_params: dict[str, dict] = field(default_factory=dict)
+
+    def params_for(self, model: str) -> dict:
+        return {**self.request_params.get("*", {}), **self.request_params.get(model, {})}
 
     @property
     def openai_compatible(self) -> bool:
@@ -79,6 +85,8 @@ def goose_custom_providers() -> list[Provider]:
             except (OSError, json.JSONDecodeError):
                 continue
             name = d.get("name") or f.stem
+            params = {m["name"]: dict(m["request_params"]) for m in d.get("models", [])
+                      if isinstance(m, dict) and m.get("name") and isinstance(m.get("request_params"), dict)}
             providers.append(Provider(
                 name=name,
                 display_name=d.get("display_name", name),
@@ -86,6 +94,7 @@ def goose_custom_providers() -> list[Provider]:
                 models=[m["name"] if isinstance(m, dict) else str(m) for m in d.get("models", [])],
                 api_key_env=d.get("api_key_env") or f"{name.upper().replace('-', '_')}_API_KEY",
                 source="goose",
+                request_params=params,
             ))
     return providers
 
@@ -99,6 +108,7 @@ def config_providers(extra: list | None) -> list[Provider]:
         api_key_env=e.get("api_key_env", ""),
         api_key=e.get("api_key", ""),
         source="config",
+        request_params=dict(e.get("request_params") or {}),
     ) for e in (extra or []) if e.get("name")]
 
 

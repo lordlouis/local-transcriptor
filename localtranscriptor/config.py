@@ -40,6 +40,7 @@ class AudioConfig:
     dictation_silence_sec: float = 0.6
     # Seconds of exact digital silence (all samples = 0) to consider the mic switched off.
     dead_signal_sec: float = 1.5
+    echo_filter: bool = True  # drop mic segments that are only the speakers' echo
     mic_label: str = ""  # "" = "You"/"Tú" depending on the language
     system_label: str = ""  # "" = "System"/"Sistema"
 

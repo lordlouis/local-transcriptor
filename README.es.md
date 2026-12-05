@@ -14,7 +14,7 @@ La interfaz está en inglés y en español.
 | Función | Cómo |
 |---|---|
 | **Dictado** a cualquier ventana | Atajo global, hablas, atajo otra vez. Las frases se transcriben *mientras* hablas, así que el texto sale casi al instante. Se escribe con `dotool`/`ydotool` o se copia al portapapeles. |
-| **Reunión / audio del sistema** | Captura tu micrófono y la salida de audio (Meet, Teams, Zoom…). Identifica hablantes y guarda `~/Transcripciones/reunion_*.md` en vivo. |
+| **Reunión / audio del sistema** | Captura tu micrófono y la salida de audio (Meet, Teams, Zoom…). Identifica hablantes y guarda `~/Transcripciones/reunion_*.md` en vivo. Sin audífonos, filtra las frases que tu micrófono solo captó de las bocinas. |
 | **Minuta con LLM** | Detecta los LLM instalados y muestra sus proveedores y modelos. La minuta aparece en streaming y reemplaza "Participante N" por nombres reales. El prompt se edita por idioma. |
 | **Micrófono apagado** | Detecta mute por software (tecla, GNOME), volumen 0 % e interruptor físico (señal nula). Bloquea el dictado, avisa y cambia el icono. |
 | **Transcripciones anteriores** | *Archivo → Abrir transcripción* (también abre los `.txt` del antiguo `transcribir_sistema.py`). |
@@ -53,7 +53,7 @@ En la ventana principal cambias sistema, proveedor y modelo cuando quieras. Los 
 Descarga el `.deb` de [Releases](https://github.com/lordlouis/local-transcriptor/releases) y ejecuta:
 
 ```bash
-sudo apt install ./local-transcriptor_0.1.1_amd64.deb
+sudo apt install ./local-transcriptor_0.1.2_amd64.deb
 ```
 
 El paquete instala la app en `/opt/local-transcriptor`. Después crea su entorno Python
@@ -132,7 +132,9 @@ Todo se edita en *Ajustes → Preferencias* y se guarda en
 | Salida del dictado y teclado | escribir; distribución detectada de GNOME |
 | LLM | Automático (ver [Sistemas LLM](#sistemas-llm)) |
 | URL de Ollama, búsqueda de servidores locales, comando CLI propio, temperatura | pestaña *LLM* |
-| Proveedores OpenAI-compatibles extra | `llm.extra_providers` en el JSON (`name`, `base_url`, `models`, `api_key_env`) |
+| Proveedores OpenAI-compatibles extra | `llm.extra_providers` en el JSON (`name`, `base_url`, `models`, `api_key_env`, `request_params`) |
+| Campos extra por modelo (p. ej. `"reasoning_effort": "low"` para modelos de razonamiento) | se toman de los `request_params` de los proveedores personalizados de Goose, o de `request_params` en `llm.extra_providers` (`"*"` = todos los modelos) |
+| Filtro de eco: descarta frases del micrófono que solo son el sonido de las bocinas | `audio.echo_filter` (`true`) |
 | Prompt de la minuta | `~/.config/local-transcriptor/prompts/summary.<idioma>.md` |
 | Atajos y autoarranque | pestaña *Sistema* |
 | Carpeta de transcripciones | `~/Transcripciones` (`~/Transcripts` con la interfaz en inglés) |

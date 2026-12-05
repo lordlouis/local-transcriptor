@@ -14,6 +14,7 @@ from PySide6.QtCore import QObject, Signal
 
 from .audio import devices
 from .audio.capture import AudioCapture, SignalWatchdog
+from .audio.echo import SystemActivity, echo_score, is_phantom
 from .audio.segmenter import VADSegmenter
 from .audio.vad import create_vad, rms_level
 from . import APP_NAME
@@ -62,6 +63,9 @@ class Controller(QObject):
         self._dictation_futures: list[Future] = []
         self._speaker_id = None
         self._llm: LLMClient | None = None
+        self._summary_cancelled = False
+        self._system = SystemActivity()
+        self.echo_dropped = 0
         self._level_t: dict[str, float] = {}
         self._lock = threading.Lock()
         self.mic = devices.MicMonitor(self._on_mic_state, cfg.audio.mic_source)
@@ -215,6 +219,8 @@ class Controller(QObject):
                                  _("{state}. System audio will be transcribed; your voice is added once the mic is on.",
                                    state=st.describe()))
         self._captures, self._segmenters = [], []
+        self._system = SystemActivity()
+        self.echo_dropped = 0
         for ch, dev in channels:
             self._add_channel(ch, dev)
         self._set_mode(MEETING)
@@ -225,7 +231,8 @@ class Controller(QObject):
         ts_holder = {"t": None}
         seg = VADSegmenter(
             create_vad(),
-            lambda pcm, ch=ch: self._pending.append(self._pipe_pool.submit(self._meeting_task, ch, pcm, ts_holder["t"])),
+            lambda pcm, ch=ch: self._pending.append(
+                self._pipe_pool.submit(self._meeting_task, ch, pcm, ts_holder["t"], time.monotonic())),
             threshold=a.vad_threshold, silence_sec=a.silence_sec, max_sec=a.max_segment_sec,
         )
         wd = SignalWatchdog(a.dead_signal_sec, self.mic.set_no_signal) if ch == "mic" else None
@@ -235,6 +242,8 @@ class Controller(QObject):
                 wd.feed(block)
             was = seg.speaking
             prob = seg.feed(block)
+            if ch == "system":
+                self._system.feed(block, prob)
             if seg.speaking and not was:
                 ts_holder["t"] = dt.datetime.now().strftime("%H:%M:%S")
             self._emit_level(ch, block, prob)
@@ -259,9 +268,17 @@ class Controller(QObject):
             self.status.emit(_("Speaker identification disabled: {error}", error=exc))
             self.cfg.diarization.enabled = False
 
-    def _meeting_task(self, ch: str, pcm: bytes, ts: str | None) -> None:
+    def _meeting_task(self, ch: str, pcm: bytes, ts: str | None, t_end: float | None = None) -> None:
         ts = ts or dt.datetime.now().strftime("%H:%M:%S")
         a = self.cfg.audio
+        system_talking = False
+        if ch == "mic" and a.echo_filter and t_end is not None:
+            # Without headphones the mic hears the speakers; Whisper turns that into phantom text.
+            corr, active = echo_score(pcm, t_end, self._system)
+            system_talking = active >= 0.3
+            if system_talking and corr >= 0.6:
+                self.echo_dropped += 1
+                return
         emb, dur, speaker = None, len(pcm) / 32000, self.cfg.mic_label if ch == "mic" else self.cfg.system_label
         if ch == "system" and self._speaker_id is not None:
             try:
@@ -278,6 +295,9 @@ class Controller(QObject):
             return
         text = clean_text(res.text)
         if not text or self.transcript is None:
+            return
+        if system_talking and is_phantom(text):
+            self.echo_dropped += 1
             return
         seg = Segment(ts, ch, speaker, text, emb, dur, res.seconds)
         with self._lock:
@@ -335,17 +355,31 @@ class Controller(QObject):
         threading.Thread(target=self._summarize, args=(tr,), name="llm", daemon=True).start()
 
     def cancel_summary(self) -> None:
+        self._summary_cancelled = True
         if self._llm:
             self._llm.cancel()
 
     def _summarize(self, tr: Transcript) -> None:
         try:
+            self._summary_cancelled = False
             self._llm = create_client(self.cfg.llm)
-            self.summary_started.emit(self._llm.label)
+            label = self._llm.label
+            self.summary_started.emit(label)
+            self._llm.on_thinking = lambda s: self.status.emit(
+                _("{model} is reasoning… {seconds} s", model=label, seconds=int(s)))
             prompt = load_prompt("summary", tr.lang).format(transcript=tr.text())
             out = self._llm.complete(prompt, self.summary_chunk.emit)
+            if not out.strip():
+                if self._summary_cancelled:
+                    self.summary_error.emit(_("Summary cancelled"))
+                else:
+                    self.summary_error.emit(_("{model} returned no text", model=label))
+                return
         except (LLMError, OSError) as exc:
             self.summary_error.emit(str(exc))
+            return
+        except Exception as exc:  # noqa: BLE001 - never fail silently in the worker thread
+            self.summary_error.emit(_("Summary failed: {error}", error=f"{type(exc).__name__}: {exc}"))
             return
         finally:
             self._llm = None

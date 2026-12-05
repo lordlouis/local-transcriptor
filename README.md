@@ -14,7 +14,7 @@ The interface is available in English and Spanish.
 | Feature | How |
 |---|---|
 | **Dictation** into any window | Press the global shortcut, speak, press it again. Phrases are transcribed *while* you speak, so the text appears almost instantly. It is typed with `dotool`/`ydotool` or copied to the clipboard. |
-| **Meeting / system audio** | Records your microphone and the audio output (Meet, Teams, Zoom…). It identifies speakers and saves `~/Transcripts/meeting_*.md` live. |
+| **Meeting / system audio** | Records your microphone and the audio output (Meet, Teams, Zoom…). It identifies speakers and saves `~/Transcripts/meeting_*.md` live. Without headphones, phrases your mic only picked up from the speakers are filtered out. |
 | **LLM minutes** | Detects which LLMs are installed and lists their providers and models. The summary streams in and replaces "Participant N" with real names. The prompt is editable per language. |
 | **Microphone off** | Detects software mute (key, GNOME), 0 % volume and hardware switches (dead signal). It blocks dictation, warns you and changes the tray icon. |
 | **Past transcripts** | *File → Open transcript* (also opens the `.txt` files from the old `transcribir_sistema.py`). |
@@ -53,7 +53,7 @@ buttons detect backends or list models again.
 Download the `.deb` from [Releases](https://github.com/lordlouis/local-transcriptor/releases) and run:
 
 ```bash
-sudo apt install ./local-transcriptor_0.1.1_amd64.deb
+sudo apt install ./local-transcriptor_0.1.2_amd64.deb
 ```
 
 The package installs the app in `/opt/local-transcriptor`. It then creates the app's
@@ -132,7 +132,9 @@ Everything is editable in *Settings → Preferences* and stored in
 | Dictation output and keyboard | type; layout detected from GNOME |
 | LLM | Automatic (see [LLM backends](#llm-backends)) |
 | Ollama URL, local server scan, custom CLI command, temperature | *LLM* tab |
-| Extra OpenAI-compatible providers | `llm.extra_providers` in the JSON (`name`, `base_url`, `models`, `api_key_env`) |
+| Extra OpenAI-compatible providers | `llm.extra_providers` in the JSON (`name`, `base_url`, `models`, `api_key_env`, `request_params`) |
+| Per-model request fields (e.g. `"reasoning_effort": "low"` for reasoning models) | taken from Goose custom providers' `request_params`, or `request_params` in `llm.extra_providers` (`"*"` = every model) |
+| Echo filter: drop mic phrases that are only the speakers' sound | `audio.echo_filter` (`true`) |
 | Summary prompt | `~/.config/local-transcriptor/prompts/summary.<lang>.md` |
 | Shortcuts and autostart | *System* tab |
 | Transcripts folder | `~/Transcripts` (`~/Transcripciones` with a Spanish interface) |

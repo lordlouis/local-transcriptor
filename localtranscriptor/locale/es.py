@@ -347,3 +347,18 @@ ES.update({
     "Download cancelled (it will resume where it stopped)": "Descarga cancelada (se reanudará donde quedó)",
     "Error: {error}": "Error: {error}",
 })
+
+# LLM: empty answers, reasoning models
+ES.update({
+    "Summary cancelled": "Minuta cancelada",
+    "Summary failed: {error}": "Falló la minuta: {error}",
+    "{model} hit its token limit before writing an answer.":
+        "{model} llegó a su límite de tokens antes de escribir la respuesta.",
+    "{model} is reasoning… {seconds} s": "{model} está razonando… {seconds} s",
+    "{model} returned no text": "{model} no devolvió texto",
+    "{model} returned no text (finish reason: {reason}).": "{model} no devolvió texto (motivo de fin: {reason}).",
+    '{model} spent its whole token limit reasoning and wrote no answer. Lower its reasoning effort '
+    '(request_params, e.g. "reasoning_effort": "low") or choose another model.':
+        '{model} gastó todo su límite de tokens razonando y no escribió respuesta. Baja su esfuerzo de '
+        'razonamiento (request_params, p. ej. "reasoning_effort": "low") o elige otro modelo.',
+})

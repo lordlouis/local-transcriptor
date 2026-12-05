@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from typing import Callable, Iterator
 
 import httpx
@@ -24,6 +25,8 @@ class LLMError(RuntimeError):
 
 class LLMClient:
     label = "LLM"
+    # Called with the seconds spent so far while a reasoning model thinks (no answer text yet).
+    on_thinking: Callable[[float], None] | None = None
 
     def stream(self, prompt: str) -> Iterator[str]:  # pragma: no cover
         raise NotImplementedError
@@ -135,29 +138,50 @@ class OpenAICompatClient(LLMClient):
             "messages": [{"role": "user", "content": prompt}],
             "temperature": self.temperature,
             "stream": True,
+            # e.g. reasoning_effort: without it some reasoning models think until they run out of tokens
+            **self.provider.params_for(self.model),
         }
         url = f"{self.provider.base_url}/chat/completions"
+        t0 = last_tick = time.time()
+        got_text, reasoning, finish = False, 0, ""
         try:
             with httpx.stream("POST", url, headers=headers, json=body, timeout=httpx.Timeout(600, connect=10)) as r:
                 if r.status_code >= 400:
                     raise LLMError(f"HTTP {r.status_code}: {r.read().decode(errors='ignore')[:500]}")
                 for line in r.iter_lines():
                     if self._cancel.is_set():
-                        break
+                        return
                     if not line.startswith("data:"):
                         continue
                     data = line[5:].strip()
                     if data == "[DONE]":
                         break
                     try:
-                        delta = json.loads(data)["choices"][0].get("delta", {})
-                    except (json.JSONDecodeError, KeyError, IndexError):
+                        choice = json.loads(data)["choices"][0]
+                    except (json.JSONDecodeError, KeyError, IndexError, TypeError):
                         continue
-                    # reasoning_content (thinking) is skipped; only the answer is emitted.
+                    delta = choice.get("delta") or {}
+                    finish = choice.get("finish_reason") or finish
+                    # Thinking ("reasoning" / "reasoning_content") is not part of the answer.
+                    if delta.get("reasoning") or delta.get("reasoning_content"):
+                        reasoning += 1
+                        if self.on_thinking and not got_text and time.time() - last_tick >= 1:
+                            last_tick = time.time()
+                            self.on_thinking(last_tick - t0)
                     if delta.get("content"):
+                        got_text = True
                         yield delta["content"]
         except httpx.HTTPError as exc:
             raise LLMError(_("Could not connect to {url}: {error}", url=url, error=exc)) from exc
+        if not got_text and not self._cancel.is_set():
+            if finish == "length" and reasoning:
+                raise LLMError(_("{model} spent its whole token limit reasoning and wrote no answer. "
+                                 "Lower its reasoning effort (request_params, e.g. \"reasoning_effort\": \"low\") "
+                                 "or choose another model.", model=self.model))
+            if finish == "length":
+                raise LLMError(_("{model} hit its token limit before writing an answer.", model=self.model))
+            raise LLMError(_("{model} returned no text (finish reason: {reason}).",
+                             model=self.model, reason=finish or "?"))
 
     def cancel(self) -> None:
         self._cancel.set()
