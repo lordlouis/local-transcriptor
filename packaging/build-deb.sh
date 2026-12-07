@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Build dist/local-transcriptor_<version>_amd64.deb
 #
-# The package installs the app in /opt/local-transcriptor and, in postinst, creates an
-# isolated Python environment (/opt/local-transcriptor/venv) with OpenVINO, ONNX Runtime
-# and PySide6 from PyPI (needs internet during installation). Models are downloaded
+# The package (~15 MB: the app's wheel, uv and the pinned requirements) installs in
+# /opt/local-transcriptor. postinst uses uv to download Python 3.12 and the exact
+# dependency versions of packaging/requirements/linux-x64.txt into
+# /opt/local-transcriptor/venv (needs internet during installation). Models are downloaded
 # per user on first run (~/.local/share/local-transcriptor/models).
 #
 #   packaging/build-deb.sh            # version from pyproject.toml
@@ -24,7 +25,7 @@ OUT="$ROOT/dist"
 
 echo "==> Local Transcriptor $VERSION"
 rm -rf "$BUILD"
-mkdir -p "$STAGE/DEBIAN" "$STAGE/opt/local-transcriptor/wheels" "$STAGE/usr/bin" \
+mkdir -p "$STAGE/DEBIAN" "$STAGE/opt/local-transcriptor/wheels" "$STAGE/opt/local-transcriptor/bin" "$STAGE/usr/bin" \
          "$STAGE/usr/share/applications" "$STAGE/usr/share/icons/hicolor/scalable/apps" \
          "$STAGE/usr/share/doc/$PKG" "$OUT"
 
@@ -35,6 +36,10 @@ echo "==> Building wheel"
 WHEEL_PATH="$(ls "$STAGE"/opt/local-transcriptor/wheels/local[_-]transcriptor-*.whl 2>/dev/null | head -n1)"
 [[ -n "$WHEEL_PATH" ]] || { echo "error: no wheel was built" >&2; exit 1; }
 WHEEL="$(basename "$WHEEL_PATH")"
+
+echo "==> Bundling uv"
+"$PY" "$ROOT/packaging/uv.py" linux "$STAGE/opt/local-transcriptor/bin" >/dev/null
+install -m644 "$ROOT/packaging/requirements/linux-x64.txt" "$STAGE/opt/local-transcriptor/requirements.txt"
 
 install -m755 "$ROOT/packaging/bin/local-transcriptor" "$STAGE/usr/bin/local-transcriptor"
 install -m755 "$ROOT/packaging/bin/local-transcriptor-ctl" "$STAGE/usr/bin/local-transcriptor-ctl"

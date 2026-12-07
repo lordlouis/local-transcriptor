@@ -27,7 +27,7 @@ Homepage = "https://github.com/lordlouis/local-transcriptor"
 npu = ["openvino>=2025.0", "openvino-genai>=2025.0", "onnxruntime>=1.17"]
 diarization = ["torch", "speechbrain>=1.0", "scipy"]
 dev = ["pytest"]
-build = ["pyinstaller>=6.10", "pillow"]
+build = ["pillow"]  # installer icons (packaging/icons.py)
 
 [project.scripts]
 local-transcriptor = "localtranscriptor.__main__:main"

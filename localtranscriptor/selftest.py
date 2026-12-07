@@ -35,7 +35,7 @@ def _read_wav_16k(path: str) -> bytes:
 
 def run(args) -> int:
     from . import __version__
-    from .platforms import FROZEN
+    from .platforms import app_bundle
 
     results: list[tuple[str, bool, str]] = []
 
@@ -57,7 +57,7 @@ def run(args) -> int:
         return deco
 
     print(f"Local Transcriptor {__version__} selftest · Python {sys.version.split()[0]} · "
-          f"{sys.platform} · frozen={FROZEN}", flush=True)
+          f"{sys.platform} · {sys.prefix}" + (f" · bundle {app_bundle()}" if app_bundle() else ""), flush=True)
 
     @step("Qt widgets (offscreen)")
     def _qt():

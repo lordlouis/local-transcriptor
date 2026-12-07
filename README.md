@@ -56,9 +56,10 @@ Download the `.deb` from [Releases](https://github.com/lordlouis/local-transcrip
 sudo apt install ./local-transcriptor_0.2.0_amd64.deb
 ```
 
-The package installs the app in `/opt/local-transcriptor`. It then creates the app's
-Python environment in `/opt/local-transcriptor/venv`, which downloads about 600 MB from
-PyPI, so it needs internet.
+The package is small (~15 MB): it carries the app, [uv](https://docs.astral.sh/uv/) and a list of pinned
+dependency versions. While installing it downloads Python 3.12 and those dependencies (~550 MB, OpenVINO,
+ONNX Runtime and Qt) into `/opt/local-transcriptor`, so it needs internet. If that step fails, retry with
+`sudo dpkg-reconfigure local-transcriptor`. It works on Ubuntu 22.04 and newer.
 
 The first time you open Local Transcriptor, a wizard:
 
@@ -91,14 +92,20 @@ To uninstall, run `sudo apt remove local-transcriptor` or `./uninstall.sh [--pur
 
 Download from [Releases](https://github.com/lordlouis/local-transcriptor/releases):
 
-- **Windows 10/11 x64**: `LocalTranscriptor-<version>-windows-x64.zip`. Unzip it anywhere and run
-  `LocalTranscriptor.exe`. `local-transcriptor.exe` in the same folder runs `doctor`, `setup`, etc.
-- **macOS 12+ on Apple Silicon**: `LocalTranscriptor-<version>-macos-arm64.dmg`. Drag the app to
-  Applications.
+- **Windows 10/11 x64**: `LocalTranscriptor-<version>-windows-x64-setup.exe`. Installs for your user
+  (no administrator rights) in `%LOCALAPPDATA%\Programs\Local Transcriptor`, with Start menu entries for
+  the app and for *diagnostics* (`doctor`). Uninstall it from *Settings → Apps*.
+- **macOS 12+ on Apple Silicon**: `LocalTranscriptor-<version>-macos-arm64.pkg`. Installs
+  `/Applications/Local Transcriptor.app` and the `local-transcriptor` command in `/usr/local/bin`.
+  To uninstall, delete the app and that link.
 
-The builds are not signed. Windows SmartScreen shows "Windows protected your PC": click *More info → Run
-anyway*. macOS says the app "cannot be opened": right-click it, choose *Open*, and confirm (or run
-`xattr -dr com.apple.quarantine "/Applications/Local Transcriptor.app"`).
+Like the `.deb`, both installers are small (~20 MB) and download Python 3.12 and the pinned dependencies
+(~450 MB) while installing, so they need internet. Run `install-env.cmd` in the installation folder
+(Windows) or `sudo "/Applications/Local Transcriptor.app/Contents/Resources/install-env.sh"` (macOS) to
+repair an installation.
+
+The installers are not signed. Windows SmartScreen shows "Windows protected your PC": click *More info →
+Run anyway*. macOS blocks the package the first time: right-click it, choose *Open*, and confirm.
 
 | | Windows | macOS |
 |---|---|---|
@@ -106,10 +113,11 @@ anyway*. macOS says the app "cannot be opened": right-click it, choose *Open*, a
 | System audio for meetings | WASAPI loopback of the default output | needs a virtual device such as [BlackHole](https://existential.audio/blackhole/) receiving the meeting audio (Multi-Output Device); without it, only the mic is recorded |
 | Typing the dictation, global shortcuts | built in (Ctrl+Alt+D / Ctrl+Alt+R) | built in (Ctrl+Option+D / R); grant *Accessibility* in System Settings → Privacy & Security |
 | Microphone mute detection | dead signal only | dead signal only; macOS asks for microphone access |
-| Speaker identification | not included (needs torch: install from source) | same |
+| Speaker identification | `local-transcriptor setup --diarization` (installs CPU torch, ~1.2 GB) | same, run with `sudo` |
 
-CI builds each binary on GitHub's Windows and macOS runners and checks it there (unit tests, a selftest of
-the bundled app that transcribes speech synthesized by the OS, and a GUI launch). Real microphones, system
+CI builds each installer on GitHub's Windows and macOS runners and checks it there (unit tests, a silent
+install, a selftest of the installed app that transcribes speech synthesized by the OS, a GUI launch and,
+on Windows, the uninstall). Real microphones, system
 audio, global shortcuts and typing are not available on those runners, so they are untested on real
 hardware: please report what works.
 
@@ -117,7 +125,7 @@ hardware: please report what works.
 
 | Needed for | Package |
 |---|---|
-| Python ≥ 3.11 with venv | `python3-venv` |
+| Python ≥ 3.11 with venv (source install only) | `python3-venv` |
 | PipeWire/PulseAudio (`pactl`, `parec`) | `pulseaudio-utils` |
 | Notifications / clipboard | `libnotify-bin`, `wl-clipboard` |
 | Tray icon on GNOME | `gnome-shell-extension-appindicator` (enabled) |
@@ -186,7 +194,10 @@ make deb             # dist/local-transcriptor_<version>_amd64.deb
 ```
 
 When you push a `vX.Y.Z` tag to GitHub, `.github/workflows/release.yml` runs the tests,
-builds the `.deb` and publishes it on the Releases page.
+builds the `.deb` and the Windows and macOS installers, installs each one on its runner to test it,
+and publishes them on the Releases page. The installers pin the dependency versions listed in
+`packaging/requirements/`; regenerate them with `packaging/requirements/compile.sh` after changing
+`pyproject.toml`.
 
 ### Translations
 

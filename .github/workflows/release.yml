@@ -28,6 +28,23 @@ jobs:
         run: |
           pip install build setuptools wheel
           packaging/build-deb.sh
+      - name: Install the .deb (downloads Python and the pinned dependencies)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ./dist/*.deb espeak-ng
+          test -x /opt/local-transcriptor/venv/bin/local-transcriptor || { sudo cat /var/log/local-transcriptor-install.log; exit 1; }
+          du -sh /opt/local-transcriptor
+      - name: Selftest of the installed package
+        env:
+          QT_QPA_PLATFORM: offscreen
+          SELFTEST_TRACE: "1"
+        run: |
+          espeak-ng -v en-us -w speech.wav "Hello world. This is a transcription test."
+          local-transcriptor selftest --wav speech.wav --expect hello test --models-dir "$RUNNER_TEMP/models"
+      - name: Remove the .deb
+        run: |
+          sudo apt-get remove -y -q local-transcriptor
+          test ! -e /opt/local-transcriptor
       - uses: actions/upload-artifact@v4
         with:
           name: local-transcriptor-deb
@@ -39,23 +56,16 @@ jobs:
           files: dist/*.deb
           generate_release_notes: true
 
-  # Windows and macOS binaries (PyInstaller). Each one is built, then checked on the
-  # runner itself: unit tests, the bundled app's selftest (Qt, VAD, shortcuts, and a
-  # real Whisper transcription of speech synthesized by the OS), and a GUI launch.
-  binaries:
+  # Windows and macOS installers. Each one is built and then checked on the runner:
+  # unit tests, a silent install (which downloads Python and the pinned dependencies),
+  # the installed app's selftest (Qt, VAD, shortcuts and a real Whisper transcription
+  # of speech synthesized by the OS), a GUI launch and the uninstall.
+  installers:
     needs: build  # the Linux job creates the release; this one only adds files to it
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            exe: dist/LocalTranscriptor/local-transcriptor.exe
-            gui: dist/LocalTranscriptor/LocalTranscriptor.exe
-            asset: dist/*.zip
-          - os: macos-14  # Apple Silicon
-            exe: dist/Local Transcriptor.app/Contents/MacOS/LocalTranscriptor
-            gui: dist/Local Transcriptor.app/Contents/MacOS/LocalTranscriptor
-            asset: dist/*.dmg
+        os: [windows-latest, macos-14]  # macos-14: Apple Silicon
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -65,15 +75,41 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install
-        run: pip install ".[npu,build]" pytest
       - name: Tests
-        run: pytest -q tests
+        run: |
+          pip install ".[npu,build]" pytest
+          pytest -q tests
       - name: Version from tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-      - name: Build
-        run: python packaging/pyinstaller/build.py
+      - name: Inno Setup
+        if: runner.os == 'Windows'
+        run: |
+          if [ ! -e "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then choco install innosetup -y --no-progress; fi
+      - name: Build installer
+        run: python packaging/build-installer.py
+
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; exit $p.ExitCode }
+          $app = "$env:LOCALAPPDATA\Programs\Local Transcriptor"
+          "APPDIR=$app" >> $env:GITHUB_ENV
+          "EXE=$app\venv\Scripts\local-transcriptor.exe" >> $env:GITHUB_ENV
+          "GUI=$app\venv\Scripts\pythonw.exe" >> $env:GITHUB_ENV
+          "{0:N0} MB installed" -f ((Get-ChildItem $app -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+      - name: Install (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sudo installer -pkg dist/*.pkg -target / || { sudo tail -60 /var/log/install.log; exit 1; }
+          app="/Applications/Local Transcriptor.app"
+          echo "EXE=/usr/local/bin/local-transcriptor" >> "$GITHUB_ENV"
+          echo "GUI=$app/Contents/MacOS/LocalTranscriptor" >> "$GITHUB_ENV"
+          du -sh "$app"
+
       - name: Speech sample (macOS)
         if: runner.os == 'macOS'
         run: say -o speech.wav --file-format=WAVE --data-format=LEI16@16000 "Hello world. This is a transcription test."
@@ -86,26 +122,39 @@ jobs:
           $s.SetOutputToWaveFile("$PWD\speech.wav")
           $s.Speak("Hello world. This is a transcription test.")
           $s.Dispose()
-      - name: Selftest of the bundled app
+      - name: Selftest of the installed app
         env:
           QT_QPA_PLATFORM: offscreen
           SELFTEST_TRACE: "1"
         run: |
-          "${{ matrix.exe }}" selftest --wav speech.wav --expect hello test --models-dir "$RUNNER_TEMP/models"
-          "${{ matrix.exe }}" doctor || true
+          "$EXE" selftest --wav speech.wav --expect hello test --models-dir "$RUNNER_TEMP/models"
+          "$EXE" doctor || true
       - name: GUI starts and stays up
         run: |
-          "${{ matrix.gui }}" --show &
+          if [ "$RUNNER_OS" = Windows ]; then "$GUI" -m localtranscriptor --show & else "$GUI" --show & fi
           pid=$!
           sleep 20
           if ! kill -0 "$pid" 2>/dev/null; then echo "the app exited early"; exit 1; fi
           kill "$pid" || true
+
+      - name: Uninstall (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process "$env:APPDIR\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait -PassThru
+          Start-Sleep 5
+          if (Test-Path "$env:APPDIR\venv") { Get-ChildItem $env:APPDIR; exit 1 }
+
       - uses: actions/upload-artifact@v4
         with:
           name: local-transcriptor-${{ runner.os }}
-          path: ${{ matrix.asset }}
+          path: |
+            dist/*-setup.exe
+            dist/*.pkg
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.asset }}
+          files: |
+            dist/*-setup.exe
+            dist/*.pkg

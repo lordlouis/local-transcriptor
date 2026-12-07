@@ -22,7 +22,7 @@ from pathlib import Path
 
 from .config import CONFIG_DIR
 from .i18n import tr as _
-from .platforms import FROZEN, IS_LINUX, IS_MAC, IS_WINDOWS, default_shortcut
+from .platforms import IS_LINUX, IS_MAC, IS_WINDOWS, app_bundle, default_shortcut
 
 MK = "org.gnome.settings-daemon.plugins.media-keys"
 KPATH = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings"
@@ -45,9 +45,12 @@ def ctl_command() -> str:
 
 
 def app_argv() -> list[str]:
-    """Command that starts the app (the bundled executable in a PyInstaller build)."""
-    if FROZEN:
-        return [sys.executable]
+    """Command that starts the app without a console window."""
+    if IS_WINDOWS:  # pythonw.exe sits next to python.exe in the venv
+        w = Path(sys.executable).with_name("pythonw.exe")
+        return [str(w if w.exists() else sys.executable), "-m", "localtranscriptor"]
+    if IS_MAC and app_bundle():
+        return [str(app_bundle() / "Contents/MacOS/LocalTranscriptor")]
     if IS_LINUX and shutil.which("local-transcriptor"):
         return [shutil.which("local-transcriptor")]
     return [sys.executable, "-m", "localtranscriptor"]

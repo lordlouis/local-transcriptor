@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 from .i18n import set_language, tr as _
-from .platforms import FROZEN, default_shortcut
+from .platforms import IS_LINUX, default_shortcut
 
 TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
 
@@ -128,8 +128,8 @@ def llm_report(cfg, show_models: bool = True) -> int:
 
 def _pip_install(pkgs: list[str], extra: list[str] | None = None) -> int:
     cmd = [sys.executable, "-m", "pip", "install", *(extra or []), *pkgs]
-    if not os.access(sys.prefix, os.W_OK):  # system install (.deb in /opt)
-        cmd = ["pkexec", *cmd]
+    if not os.access(sys.prefix, os.W_OK):  # system install (.deb in /opt, .pkg in /Applications)
+        cmd = ["pkexec" if IS_LINUX else "sudo", *cmd]
     print("→", " ".join(cmd))
     return subprocess.call(cmd)
 
@@ -201,10 +201,6 @@ def setup(a) -> int:
         if not models.whisper_ready(cfg):
             print("  " + _("→ local-transcriptor setup --download, or --model-path FOLDER to use a copy you have"))
 
-    if a.diarization and FROZEN:
-        print(_("Speaker identification needs torch, which this packaged build does not include. "
-                "Install from source (pip) to use it."))
-        a.diarization = False
     if a.diarization:
         import importlib.util
 

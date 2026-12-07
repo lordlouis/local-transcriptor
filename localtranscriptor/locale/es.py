@@ -388,10 +388,6 @@ ES.update({
     "Install a loopback device such as BlackHole and send the meeting audio to it. Recording the microphone only.":
         "Instala un dispositivo de loopback como BlackHole y envíale el audio de la reunión. "
         "Se grabará sólo el micrófono.",
-    "Speaker identification needs torch, which this packaged build does not include. Install from source (pip) "
-    "to use it.":
-        "La identificación de hablantes necesita torch, que este paquete no incluye. Instala desde el código "
-        "(pip) para usarla.",
     "System Settings → Privacy & Security → Accessibility → enable {app}":
         "Ajustes del Sistema → Privacidad y seguridad → Accesibilidad → activa {app}",
     "System audio": "Audio del sistema",

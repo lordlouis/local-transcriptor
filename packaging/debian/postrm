@@ -2,8 +2,8 @@
 set -e
 case "$1" in
   remove|purge)
-    rm -rf /opt/local-transcriptor/venv
-    rmdir /opt/local-transcriptor/wheels /opt/local-transcriptor 2>/dev/null || true
+    rm -rf /opt/local-transcriptor/venv /opt/local-transcriptor/python
+    rmdir /opt/local-transcriptor/wheels /opt/local-transcriptor/bin /opt/local-transcriptor 2>/dev/null || true
     [ "$1" = purge ] && rm -f /var/log/local-transcriptor-install.log
     ;;
 esac

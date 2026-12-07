@@ -12,7 +12,6 @@ from pathlib import Path
 IS_WINDOWS = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
 IS_LINUX = sys.platform.startswith("linux")
-FROZEN = bool(getattr(sys, "frozen", False))  # PyInstaller build
 
 APP_DIR_NAME = "Local Transcriptor"
 
@@ -40,8 +39,18 @@ def goose_config_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "goose"
 
 
+def app_bundle() -> Path | None:
+    """macOS installer layout: the .app whose Contents/Resources/venv runs this Python."""
+    if not IS_MAC:
+        return None
+    for parent in Path(sys.prefix).parents:
+        if parent.suffix == ".app":
+            return parent
+    return None
+
+
 def resource_path(*parts: str) -> Path:
-    """A file shipped inside the package (works from source, wheels and PyInstaller)."""
+    """A file shipped inside the package (works from source and wheels)."""
     return Path(__file__).resolve().parent.joinpath(*parts)
 
 

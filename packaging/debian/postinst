@@ -3,17 +3,23 @@ set -e
 APP=/opt/local-transcriptor
 VENV=$APP/venv
 LOG=/var/log/local-transcriptor-install.log
+PYVER=3.12
 
 case "$1" in
   configure|reconfigure)
-    echo "Local Transcriptor: setting up the Python environment in $VENV (~600 MB from PyPI)…"
+    echo "Local Transcriptor: downloading Python $PYVER and the dependencies into $APP (~550 MB)…"
     {
       echo "=== $(date) ==="
-      [ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
-      "$VENV/bin/pip" install --disable-pip-version-check -q --upgrade pip
-      "$VENV/bin/pip" install --disable-pip-version-check -q --upgrade "$APP/wheels/@WHEEL@[npu]"
-      # Always refresh the app itself (same version on reinstall would otherwise be skipped)
-      "$VENV/bin/pip" install --disable-pip-version-check -q --force-reinstall --no-deps "$APP/wheels/@WHEEL@"
+      export UV_PYTHON_INSTALL_DIR="$APP/python" UV_NO_CONFIG=1 UV_NO_CACHE=1 \
+             UV_PYTHON_PREFERENCE=only-managed UV_PYTHON_DOWNLOADS=automatic
+      # Environments from 0.1.x used the system Python: start over with the managed one.
+      if [ -e "$VENV" ] && ! "$VENV/bin/python" -c "import sys; assert sys.version_info[:2] == ($(echo $PYVER | tr . ,))" 2>/dev/null; then
+        echo "Recreating $VENV with Python $PYVER"
+        rm -rf "$VENV"
+      fi
+      [ -x "$VENV/bin/python" ] || "$APP/bin/uv" venv --seed --python "$PYVER" "$VENV"
+      "$APP/bin/uv" pip install --python "$VENV/bin/python" -r "$APP/requirements.txt" \
+        --reinstall-package local-transcriptor "$APP/wheels/@WHEEL@"
     } >>"$LOG" 2>&1 || {
       echo "WARNING: could not create the environment (no internet?). Details in $LOG"
       echo "         Retry with: sudo dpkg-reconfigure local-transcriptor"
