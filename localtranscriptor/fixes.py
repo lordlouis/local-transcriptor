@@ -6,7 +6,8 @@ Each fixable :class:`~localtranscriptor.doctor.Check` carries ``actions``:
 ``udev``               device access for the user at the seat: the Intel NPU
                        (/dev/accel) and /dev/uinput (typing). Takes effect at once,
                        no group change or new login needed.
-``apt:<pkg>``          install a Debian/Ubuntu package
+``pkg:<dep>``          install a system package with the distro's package manager
+                       (names per distro in distro.PACKAGES)
 ``ydotool``            enable and start the ydotoold user service
 ``appindicator``       enable GNOME's AppIndicator extension (tray icon)
 ``whisper``            download the speech model (done by the wizard itself)
@@ -18,7 +19,6 @@ password once.
 from __future__ import annotations
 
 import os
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -34,7 +34,20 @@ UDEV_RULES = """\
 SUBSYSTEM=="accel", KERNEL=="accel*", TAG+="uaccess"
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
 """
-APPINDICATOR_UUID = "ubuntu-appindicators@ubuntu.com"
+# Ubuntu ships the AppIndicator extension under its own id; other distros package upstream's.
+APPINDICATOR_UUIDS = ("ubuntu-appindicators@ubuntu.com", "appindicatorsupport@rgcjonas.gmail.com")
+
+
+def appindicator_uuid() -> str:
+    """Id of the installed AppIndicator extension (the distro's usual one if none is installed yet)."""
+    try:
+        listed = subprocess.run(["gnome-extensions", "list"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        listed = ""
+    for uuid in APPINDICATOR_UUIDS:
+        if uuid in listed:
+            return uuid
+    return APPINDICATOR_UUIDS[0] if shutil.which("apt-get") else APPINDICATOR_UUIDS[1]
 
 
 def fixable(checks) -> list:
@@ -44,10 +57,12 @@ def fixable(checks) -> list:
 def root_script(actions: set[str]) -> str:
     """Shell script for everything that needs root ("" if nothing does)."""
     lines = []
-    pkgs = sorted(a.split(":", 1)[1] for a in actions if a.startswith("apt:"))
-    if pkgs:
-        lines.append("export DEBIAN_FRONTEND=noninteractive")
-        lines.append("apt-get install -y " + " ".join(shlex.quote(p) for p in pkgs))
+    from . import distro
+
+    deps = sorted(a.split(":", 1)[1] for a in actions if a.startswith("pkg:"))
+    install = distro.install_script(deps)
+    if install:
+        lines.append(install)
     if "udev" in actions:
         lines += [
             f"cat > /etc/udev/rules.d/{UDEV_RULE_NAME} <<'EOF'\n{UDEV_RULES}EOF",
@@ -66,7 +81,7 @@ def user_steps(actions: set[str]) -> list[list[str]]:
         steps.append(["systemctl", "--user", "enable", "--now", "ydotool.service"])
         steps.append(["systemctl", "--user", "restart", "ydotool.service"])  # pick up /dev/uinput access
     if "appindicator" in actions:
-        steps.append(["gnome-extensions", "enable", APPINDICATOR_UUID])
+        steps.append(["gnome-extensions", "enable", appindicator_uuid()])
     return steps
 
 

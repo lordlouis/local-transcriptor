@@ -41,14 +41,27 @@ def test_deb_ships_the_same_udev_rule():
     assert rule.read_text() == UDEV_RULES
 
 
-def test_fix_plan_groups_root_steps():
+def test_fix_plan_groups_root_steps(monkeypatch):
+    from localtranscriptor import distro
     from localtranscriptor.doctor import Check
     from localtranscriptor.fixes import fixable, root_script, user_steps
 
-    checks = [Check("a", "npu", "warn", actions=["udev"]), Check("a", "clip", "warn", actions=["apt:wl-clipboard"]),
-              Check("a", "ok", "ok", actions=["apt:x"]), Check("a", "tray", "warn", actions=["appindicator"])]
+    checks = [Check("a", "npu", "warn", actions=["udev"]), Check("a", "clip", "warn", actions=["pkg:wl-clipboard"]),
+              Check("a", "ok", "ok", actions=["pkg:venv"]), Check("a", "tray", "warn", actions=["appindicator"])]
     acts = {a for c in fixable(checks) for a in c.actions}
+    monkeypatch.setattr(distro, "manager", lambda: "dnf")
     script = root_script(acts)
-    assert "apt-get install -y wl-clipboard" in script and "udevadm trigger" in script and " x" not in script
-    assert ["gnome-extensions", "enable", "ubuntu-appindicators@ubuntu.com"] in user_steps(acts)
+    assert "dnf install -y wl-clipboard" in script and "udevadm trigger" in script and "python3" not in script
+    assert any(step[:2] == ["gnome-extensions", "enable"] for step in user_steps(acts))
     assert root_script({"appindicator"}) == ""
+
+
+def test_package_names_per_distro():
+    from localtranscriptor import distro
+
+    assert distro.install_hint("pulse", "notify", pm="apt") == "sudo apt install pulseaudio-utils libnotify-bin"
+    assert distro.install_hint("pulse", "notify", pm="pacman") == "sudo pacman -S --needed libpulse libnotify"
+    assert distro.install_hint("venv", pm="dnf") == "sudo dnf install python3"
+    assert distro.install_script(["notify"], pm="zypper") == "zypper --non-interactive install libnotify-tools"
+    assert distro.install_script(["notify"], pm="") == ""
+    assert set(distro.DETECT_ORDER) == set(distro.MANAGERS)

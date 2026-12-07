@@ -14,6 +14,7 @@ Neither is signed: SmartScreen and Gatekeeper warn the first time.
 from __future__ import annotations
 
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -66,6 +67,36 @@ def windows(ver: str) -> Path:
     return DIST / f"LocalTranscriptor-{ver}-windows-x64-setup.exe"
 
 
+BUNDLE_ID = "io.github.lordlouis.local-transcriptor"
+
+
+def info_plist(ver: str) -> dict:
+    return {
+        "CFBundleName": "Local Transcriptor",
+        "CFBundleDisplayName": "Local Transcriptor",
+        "CFBundleIdentifier": BUNDLE_ID,
+        "CFBundleExecutable": "LocalTranscriptor",
+        "CFBundleIconFile": "app.icns",
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": ver,
+        "CFBundleVersion": ver,
+        "LSMinimumSystemVersion": "12.0",
+        "NSHighResolutionCapable": True,
+        "NSMicrophoneUsageDescription": "Local Transcriptor records your microphone to transcribe it on this Mac.",
+    }
+
+
+# pkgbuild component list: always install in /Applications (not wherever another copy
+# with the same bundle id is found) and replace the previous version.
+COMPONENT_PLIST = [{
+    "RootRelativeBundlePath": "Local Transcriptor.app",
+    "BundleIsRelocatable": False,
+    "BundleIsVersionChecked": False,
+    "BundleHasStrictIdentifier": False,
+    "BundleOverwriteAction": "upgrade",
+}]
+
+
 def macos(ver: str) -> Path:
     mac = ROOT / "packaging" / "macos"
     root = BUILD / "installer" / "macos-root"
@@ -77,13 +108,17 @@ def macos(ver: str) -> Path:
     shutil.copy(mac / "LocalTranscriptor", contents / "MacOS" / "LocalTranscriptor")
     shutil.copy(mac / "install-env.sh", res / "install-env.sh")
     shutil.copy(BUILD / "icons" / "app.icns", res / "app.icns")
-    (contents / "Info.plist").write_text((mac / "Info.plist").read_text().replace("@VERSION@", ver))
+    with open(contents / "Info.plist", "wb") as f:
+        plistlib.dump(info_plist(ver), f)
     for f in (contents / "MacOS" / "LocalTranscriptor", res / "install-env.sh", res / "uv"):
         f.chmod(0o755)
     DIST.mkdir(exist_ok=True)
     component = BUILD / "installer" / "local-transcriptor-component.pkg"
-    subprocess.check_call(["pkgbuild", "--root", str(root), "--component-plist", str(mac / "component.plist"),
-                           "--scripts", str(mac / "scripts"), "--identifier", "io.github.lordlouis.local-transcriptor",
+    component_plist = BUILD / "installer" / "component.plist"
+    with open(component_plist, "wb") as f:
+        plistlib.dump(COMPONENT_PLIST, f)
+    subprocess.check_call(["pkgbuild", "--root", str(root), "--component-plist", str(component_plist),
+                           "--scripts", str(mac / "scripts"), "--identifier", BUNDLE_ID,
                            "--version", ver, "--install-location", "/Applications", str(component)])
     out = DIST / f"LocalTranscriptor-{ver}-macos-arm64.pkg"
     subprocess.check_call(["productbuild", "--package", str(component), str(out)])

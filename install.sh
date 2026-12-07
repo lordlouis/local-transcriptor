@@ -35,16 +35,43 @@ done
 say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 
 # --- System packages (only reports; never uses sudo) ---------------------------
-need=()
-for pair in "pactl:pulseaudio-utils" "parec:pulseaudio-utils" "notify-send:libnotify-bin" "wl-copy:wl-clipboard"; do
-  command -v "${pair%%:*}" >/dev/null || need+=("${pair#*:}")
-done
-python3 -c "import venv, ensurepip" 2>/dev/null || need+=("python3-venv")
-if ((${#need[@]})); then
-  echo "Missing system packages. Install them with:"
-  echo "  sudo apt install $(printf '%s\n' "${need[@]}" | sort -u | tr '\n' ' ')"
-  exit 1
-fi
+# Package names per distro live in localtranscriptor/distro.py (apt, dnf, yum, zypper,
+# pacman, apk); this script only decides which logical dependencies are missing.
+
+# Logical dependency for each command the app needs (see distro.PACKAGES).
+REQUIRED_COMMANDS=(
+  "pactl:pulse"
+  "parec:pulse"
+  "notify-send:notify"
+  "wl-copy:wl-clipboard"
+)
+
+# Prints the logical dependencies whose command is missing, one per line.
+missing_dependencies() {
+  local pair
+  for pair in "${REQUIRED_COMMANDS[@]}"; do
+    command -v "${pair%%:*}" >/dev/null || echo "${pair#*:}"
+  done
+  python3 -c "import venv, ensurepip" 2>/dev/null || echo "venv"
+}
+
+# Prints the install command for this distro's package manager.
+install_hint() {
+  python3 "$SRC/localtranscriptor/distro.py" install "$@"
+}
+
+check_system_packages() {
+  command -v python3 >/dev/null || { echo "Python 3.11 or newer is required (python3 not found)."; exit 1; }
+  local missing
+  mapfile -t missing < <(missing_dependencies | sort -u)
+  if ((${#missing[@]})); then
+    echo "Missing system packages. Install them with:"
+    echo "  $(install_hint "${missing[@]}")"
+    exit 1
+  fi
+}
+
+check_system_packages
 
 # --- Python environment --------------------------------------------------------
 if [[ ! -x "$VENV/bin/python" ]]; then

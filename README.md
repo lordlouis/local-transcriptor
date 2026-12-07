@@ -2,14 +2,15 @@
 
 *[Leer en español](README.es.md)*
 
-**Fully local** dictation and meeting transcription for **Ubuntu, Windows and macOS**. Speech recognition
+**Fully local** dictation and meeting transcription for **Linux (Ubuntu, Debian and derivatives), Windows and macOS**. Speech recognition
 runs on the **Intel NPU** (or GPU/CPU) with OpenVINO. The app has a tray icon, global
 shortcuts, and writes meeting minutes with the LLM you already use: Goose, Ollama,
 LM Studio, llama.cpp, any OpenAI-compatible API, or a CLI such as Claude Code, Antigravity, Gemini CLI or Codex.
 
 | System | Installer | Whisper runs on |
 |---|---|---|
-| Ubuntu 22.04 or newer (x86-64) | `.deb` | Intel NPU → GPU → CPU |
+| Ubuntu 22.04+, Debian 12+ and derivatives (Linux Mint, Pop!_OS, Zorin…), x86-64 | `.deb` | Intel NPU → GPU → CPU |
+| Other Linux distros (Fedora, Arch, openSUSE…) | from source: `./install.sh` | Intel NPU → GPU → CPU |
 | Windows 10/11 (x64) | `-setup.exe` | Intel NPU → GPU → CPU |
 | macOS 12 or newer (Apple Silicon) | `.pkg` | CPU |
 
@@ -58,7 +59,7 @@ buttons detect backends or list models again.
 
 ## Installation
 
-### Ubuntu: .deb package (recommended)
+### Ubuntu, Debian and derivatives: .deb package (recommended)
 
 Download the `.deb` from [Releases](https://github.com/lordlouis/local-transcriptor/releases) and run:
 
@@ -69,7 +70,7 @@ sudo apt install ./local-transcriptor_0.2.0_amd64.deb
 The package is small (~15 MB): it carries the app, [uv](https://docs.astral.sh/uv/) and a list of pinned
 dependency versions. While installing it downloads Python 3.12 and those dependencies (~550 MB, OpenVINO,
 ONNX Runtime and Qt) into `/opt/local-transcriptor`, so it needs internet. If that step fails, retry with
-`sudo dpkg-reconfigure local-transcriptor`. It works on Ubuntu 22.04 and newer.
+`sudo dpkg-reconfigure local-transcriptor`. It works on Ubuntu 22.04 and newer, Debian 12 and newer, and distros based on them (it is tested on Ubuntu).
 
 The first time you open Local Transcriptor, a wizard:
 
@@ -87,7 +88,7 @@ that: it does not download Whisper. Pass `--ecapa-path` to reuse an ECAPA model 
 local-transcriptor setup --diarization [--ecapa-path ~/models/ecapa-voxceleb]
 ```
 
-### Ubuntu: from source (no sudo)
+### Any Linux distro: from source (no sudo)
 
 ```bash
 git clone https://github.com/lordlouis/local-transcriptor && cd local-transcriptor
@@ -133,7 +134,7 @@ on Windows, the uninstall). Real microphones, system
 audio, global shortcuts and typing are not available on those runners, so they are untested on real
 hardware: please report what works.
 
-### System requirements (Ubuntu)
+### System requirements (Linux)
 
 | Needed for | Package |
 |---|---|
@@ -146,6 +147,10 @@ hardware: please report what works.
 | An LLM (optional) | [Goose](https://block.github.io/goose), [Ollama](https://ollama.com), LM Studio, llama.cpp… |
 
 `local-transcriptor doctor` checks all of this and tells you how to fix what is missing.
+
+The package names above are Debian/Ubuntu's. `install.sh`, `doctor` and *Fix everything* detect your
+package manager (apt, dnf, yum, zypper, pacman or apk) and use its names; they are listed in
+`localtranscriptor/distro.py`, the one place to edit to support another distro family.
 
 ## Commands
 

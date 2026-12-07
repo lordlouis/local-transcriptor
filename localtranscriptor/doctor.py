@@ -13,6 +13,7 @@ import sys
 from dataclasses import dataclass, field
 
 from .config import AppConfig
+from .fixes import appindicator_uuid
 from .i18n import tr as _
 from .platforms import IS_LINUX, IS_MAC, IS_WINDOWS
 
@@ -33,12 +34,18 @@ def _mod(name: str) -> bool:
     return importlib.util.find_spec(name) is not None
 
 
-def _apt(*pkgs: str) -> str:
-    return "sudo apt install " + " ".join(pkgs)
+def _install(*deps: str) -> str:
+    """Install command for this distro, e.g. "sudo dnf install libnotify" (names in distro.PACKAGES)."""
+    from . import distro
+
+    return distro.install_hint(*deps)
 
 
-def _apt_actions(*pkgs: str) -> list[str]:
-    return [f"apt:{p}" for p in pkgs] if shutil.which("apt-get") else []
+def _install_actions(*deps: str) -> list[str]:
+    """Automatic fix: install the packages, when the package manager is known."""
+    from . import distro
+
+    return [f"pkg:{d}" for d in deps] if distro.manager() else []
 
 
 def run_checks(cfg: AppConfig | None = None) -> list[Check]:
@@ -126,8 +133,8 @@ def run_checks(cfg: AppConfig | None = None) -> list[Check]:
 def _linux_audio_desktop(c: list[Check]) -> None:
     # --- Audio
     aud = "Audio"
-    for cmd, pkg in (("pactl", "pulseaudio-utils"), ("parec", "pulseaudio-utils")):
-        c.append(Check(aud, cmd, OK if shutil.which(cmd) else FAIL, "", _apt(pkg), _apt_actions(pkg)))
+    for cmd in ("pactl", "parec"):
+        c.append(Check(aud, cmd, OK if shutil.which(cmd) else FAIL, "", _install("pulse"), _install_actions("pulse")))
     if shutil.which("pactl"):
         info_srv = subprocess.run(["pactl", "info"], capture_output=True, text=True,
                                   env=dict(os.environ, LC_ALL="C")).stdout
@@ -156,20 +163,19 @@ def _linux_audio_desktop(c: list[Check]) -> None:
                        [] if tool[1] else tool[3]))
     else:
         c.append(Check(dsk, _("Type text"), WARN, _("dictation will only be copied to the clipboard"),
-                       _apt("ydotool") + "  ·  " + _("or build dotool: {url}", url="https://git.sr.ht/~geb/dotool"),
-                       _apt_actions("ydotool") + ["udev", "ydotool"] if shutil.which("apt-get") else []))
-    c.append(Check(dsk, _("Clipboard (wl-copy)"), OK if shutil.which("wl-copy") else WARN, "", _apt("wl-clipboard"),
-                   _apt_actions("wl-clipboard")))
-    c.append(Check(dsk, _("Notifications"), OK if shutil.which("notify-send") else WARN, "", _apt("libnotify-bin"),
-                   _apt_actions("libnotify-bin")))
+                       _install("ydotool") + "  ·  " + _("or build dotool: {url}", url="https://git.sr.ht/~geb/dotool"),
+                       _install_actions("ydotool") + ["udev", "ydotool"] if _install_actions("ydotool") else []))
+    c.append(Check(dsk, _("Clipboard (wl-copy)"), OK if shutil.which("wl-copy") else WARN, "", _install("wl-clipboard"),
+                   _install_actions("wl-clipboard")))
+    c.append(Check(dsk, _("Notifications"), OK if shutil.which("notify-send") else WARN, "", _install("notify"),
+                   _install_actions("notify")))
     if shutil.which("gnome-extensions"):
         run = lambda *a: subprocess.run(["gnome-extensions", "list", *a], capture_output=True, text=True).stdout
         has = "appindicator" in run("--enabled").lower()
         installed = "appindicator" in run().lower()
         c.append(Check(dsk, _("Tray icon (AppIndicator)"), OK if has else WARN, "",
-                       _apt("gnome-shell-extension-appindicator") +
-                       " && gnome-extensions enable ubuntu-appindicators@ubuntu.com",
-                       ([] if installed else _apt_actions("gnome-shell-extension-appindicator")) + ["appindicator"]))
+                       _install("appindicator") + " && gnome-extensions enable " + appindicator_uuid(),
+                       ([] if installed else _install_actions("appindicator")) + ["appindicator"]))
 
 
 def _audio_desktop_win_mac(c: list[Check], cfg: AppConfig) -> None:
