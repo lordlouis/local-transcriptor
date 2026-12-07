@@ -45,20 +45,21 @@ ENV_APIS = [
     ("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
     ("groq", "Groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY"),
 ]
-# AI CLIs in one-shot (headless) mode: the prompt goes on stdin, or replaces {prompt}
-# for those that only take it as an argument. {model} = chosen model.
+# AI CLIs in one-shot (headless) mode: the prompt goes on stdin; CLIs that ignore stdin
+# get "{prompt_file}", an instruction to read the prompt from a temporary file.
+# {model} = chosen model.
 # (id, label, command, model arguments, suggested models, command that lists models)
 COMMAND_PRESETS = [
     ("claude", "Claude Code", ["claude", "-p", "--output-format", "text"], ["--model", "{model}"],
      ["sonnet", "opus", "haiku"], None),
-    ("agy", "Google Antigravity CLI", ["agy", "-p", "{prompt}"], ["--model", "{model}"], [], ["agy", "models"]),
+    ("agy", "Google Antigravity CLI", ["agy", "-p", "{prompt_file}"], ["--model", "{model}"], [], ["agy", "models"]),
     ("gemini", "Gemini CLI", ["gemini"], ["-m", "{model}"], [], None),
     ("codex", "OpenAI Codex CLI", ["codex", "exec", "--skip-git-repo-check", "-"], ["-m", "{model}"], [], None),
-    ("copilot", "GitHub Copilot CLI", ["copilot", "-p", "{prompt}"], ["--model", "{model}"], [], None),
-    ("cursor", "Cursor CLI", ["cursor-agent", "-p", "--output-format", "text", "{prompt}"], ["--model", "{model}"],
+    ("copilot", "GitHub Copilot CLI", ["copilot", "-p", "{prompt_file}"], ["--model", "{model}"], [], None),
+    ("cursor", "Cursor CLI", ["cursor-agent", "-p", "--output-format", "text", "{prompt_file}"], ["--model", "{model}"],
      [], ["cursor-agent", "models"]),
     ("qwen", "Qwen Code", ["qwen"], ["-m", "{model}"], [], None),
-    ("opencode", "opencode", ["opencode", "run", "{prompt}"], ["-m", "{model}"], [], ["opencode", "models"]),
+    ("opencode", "opencode", ["opencode", "run", "{prompt_file}"], ["-m", "{model}"], [], ["opencode", "models"]),
     ("llm", "llm (Simon Willison)", ["llm"], ["-m", "{model}"], [], ["llm", "models", "list"]),
     ("aichat", "aichat", ["aichat"], ["-m", "{model}"], [], ["aichat", "--list-models"]),
 ]

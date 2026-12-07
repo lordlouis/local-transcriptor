@@ -68,7 +68,8 @@ class LLMConfig:
     scan_local_servers: bool = True
     # Extra OpenAI-compatible providers: [{"name", "base_url", "models", "api_key_env"}]
     extra_providers: list = field(default_factory=list)
-    # Custom CLI for the "command" backend: the prompt goes to stdin, or replaces {prompt}. {model} is replaced.
+    # Custom CLI for the "command" backend: the prompt goes to stdin, or replaces {prompt}
+    # (argument) or {prompt_file} (instruction to read it from a file). {model} is replaced.
     command: str = ""
     # Read API keys from ~/.config/goose/secrets.yaml (e.g. MYPROVIDER_API_KEY).
     use_goose_secrets: bool = True

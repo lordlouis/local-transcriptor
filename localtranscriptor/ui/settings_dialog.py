@@ -154,8 +154,8 @@ class SettingsDialog(QDialog):
         f.addRow(_("Ollama URL"), self.ollama_url)
         f.addRow(self.scan)
         f.addRow(_("Custom CLI command"), self.command)
-        f.addRow(QLabel(_("The prompt is sent on stdin, or replaces {prompt} if the command has it; {model} is replaced by "
-                                 "the chosen model.")))
+        f.addRow(QLabel(_("The prompt is sent on stdin, as an argument with {prompt}, or as a file to read with "
+                                 "{prompt_file}; {model} is replaced by the chosen model.")))
         f.addRow(_("Temperature (APIs)"), self.temperature)
         f.addRow(self.secrets)
         f.addRow(QLabel(_("More OpenAI-compatible providers: \"llm.extra_providers\" in config.json.")))

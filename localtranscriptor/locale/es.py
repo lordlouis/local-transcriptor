@@ -464,8 +464,8 @@ ES.update({
         'Código fuente',
     'The administrator step failed: {error}':
         'Falló el paso de administrador: {error}',
-    'The prompt is sent on stdin, or replaces {prompt} if the command has it; {model} is replaced by the chosen model.':
-        'El prompt se envía por stdin, o reemplaza {prompt} si el comando lo tiene; {model} se reemplaza por el modelo elegido.',
+    'The prompt is sent on stdin, as an argument with {prompt}, or as a file to read with {prompt_file}; {model} is replaced by the chosen model.':
+        'El prompt se envía por stdin, como argumento con {prompt}, o como archivo a leer con {prompt_file}; {model} se reemplaza por el modelo elegido.',
     'The transcript is too long for {cmd}, which takes the prompt as an argument. Use a CLI that reads it from stdin (Claude Code, Gemini CLI, Codex…).':
         'La transcripción es demasiado larga para {cmd}, que recibe el prompt como argumento. Usa un CLI que lo lea por stdin (Claude Code, Gemini CLI, Codex…).',
     'Use {{transcript}} where the transcript goes (otherwise it is added at the end). Saved to {path}':

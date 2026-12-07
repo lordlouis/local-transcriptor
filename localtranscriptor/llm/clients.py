@@ -72,15 +72,23 @@ def find_executable(name: str) -> str | None:
 # at 128 KiB and Windows a whole command line at 32 767 characters.
 MAX_ARG_PROMPT = 30_000 if os.name == "nt" else 120_000
 
+# "{prompt_file}": the full prompt is written to a file in a temporary folder (the
+# process's working directory) and the CLI gets this short instruction instead. Agent
+# CLIs read local files without asking, and there is no size limit or quoting issue.
+FILE_INSTRUCTION = ("Read the file {path}. It contains instructions followed by a transcript. Follow those "
+                    "instructions and reply with the result only, as plain text. Do not modify any file.")
+
 
 class ProcessClient(LLMClient):
     """Run a CLI, feed it the prompt and stream its stdout."""
 
     def __init__(self, argv: list[str], label: str, stdin_prompt: bool = True, env: dict | None = None):
-        # A "{prompt}" token passes the prompt as an argument (CLIs that do not read stdin).
+        # "{prompt}" passes the prompt as an argument and "{prompt_file}" as a file to read
+        # (for CLIs that ignore stdin); otherwise it goes on stdin.
         self.argv, self.label = argv, label
-        self.arg_prompt = any("{prompt}" in a for a in argv)
-        self.stdin_prompt = stdin_prompt and not self.arg_prompt
+        self.file_prompt = any("{prompt_file}" in a for a in argv)
+        self.arg_prompt = not self.file_prompt and any("{prompt}" in a for a in argv)
+        self.stdin_prompt = stdin_prompt and not (self.arg_prompt or self.file_prompt)
         self.env = dict(os.environ, NO_COLOR="1", **(env or {}))
         self._proc: subprocess.Popen | None = None
 
@@ -89,6 +97,18 @@ class ProcessClient(LLMClient):
         if not exe:
             raise LLMError(_("Command not found: {cmd}", cmd=self.argv[0]))
         args = self.argv[1:]
+        workdir = None
+        if self.file_prompt:
+            workdir = tempfile.mkdtemp(prefix="local-transcriptor-")
+            path = os.path.join(workdir, "prompt.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(prompt)
+            args = [a.replace("{prompt_file}", FILE_INSTRUCTION.format(path=path)) for a in args]
+            try:
+                yield from self._run(exe, args, prompt, workdir)
+            finally:
+                shutil.rmtree(workdir, ignore_errors=True)
+            return
         if self.arg_prompt:
             if len(prompt.encode("utf-8")) > MAX_ARG_PROMPT:
                 raise LLMError(_("The transcript is too long for {cmd}, which takes the prompt as an argument. "
@@ -99,10 +119,13 @@ class ProcessClient(LLMClient):
                 raise LLMError(_("{cmd} is a .cmd script: the prompt cannot be passed safely as an argument "
                                  "on Windows.", cmd=self.argv[0]))
             args = [a.replace("{prompt}", prompt) for a in args]
+        yield from self._run(exe, args, prompt, workdir)
+
+    def _run(self, exe: str, args: list[str], prompt: str, cwd: str | None) -> Iterator[str]:
         self._proc = subprocess.Popen(
             [exe, *args],
             stdin=subprocess.PIPE if self.stdin_prompt else subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env, bufsize=1,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env, bufsize=1, cwd=cwd,
         )
         if self.stdin_prompt:
             # Write from a thread so a chatty process cannot deadlock on a full pipe.

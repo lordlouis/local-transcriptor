@@ -75,3 +75,25 @@ def test_model_list_parsing():
     out = "Available models:\n  gemini-4-neon-xhigh\n  - gemini-3.8-flash-high (fast)\n\n"
     assert _parse_model_list(out, "agy") == ["gemini-4-neon-xhigh", "gemini-3.8-flash-high"]
     assert _parse_model_list("OpenAI Chat: gpt-4o (aliases: 4o)\n", "llm") == ["gpt-4o"]
+
+
+def test_prompt_as_file(tmp_path, monkeypatch):
+    import glob
+    import os
+
+    import pytest
+
+    from localtranscriptor.llm import clients
+
+    if os.name == "nt":
+        pytest.skip("shell script")
+    fake = tmp_path / "fakecli"
+    # prints the file named in the instruction, like an agent that reads it
+    fake.write_text('#!/bin/sh\ncat "$(echo "$2" | sed -n \'s/^Read the file \\([^ ]*\\)\\. .*/\\1/p\')"\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    c = clients.ProcessClient(["fakecli", "-p", "{prompt_file}"], "fake")
+    assert c.file_prompt and not c.stdin_prompt and not c.arg_prompt
+    before = set(glob.glob(os.path.join(clients.tempfile.gettempdir(), "local-transcriptor-*")))
+    assert "".join(c.stream("x" * 300_000 + " & fin")).endswith(" & fin")  # no size limit
+    assert set(glob.glob(os.path.join(clients.tempfile.gettempdir(), "local-transcriptor-*"))) == before

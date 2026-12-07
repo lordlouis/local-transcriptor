@@ -41,7 +41,7 @@ Detection runs at startup, in the setup wizard, and with `local-transcriptor llm
 | **Goose** | `goose` is installed | providers enabled in `~/.config/goose/config.yaml` and `custom_providers/`; models from each provider's config or `/models` |
 | **Ollama** | the server answers on `$OLLAMA_HOST` or `127.0.0.1:11434` | `/api/tags` |
 | **OpenAI-compatible API** | LM Studio (:1234), llama.cpp (:8080), vLLM (:8000), Jan (:1337), LiteLLM (:4000) or text-generation-webui (:5000) is running; or Goose custom providers, `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `GROQ_API_KEY`, or `llm.extra_providers` are configured | `/v1/models` |
-| **CLI command** | an AI CLI is installed: `claude` (Claude Code), `agy` (Google Antigravity), `gemini` (Gemini CLI), `codex` (OpenAI Codex), `copilot` (GitHub Copilot), `cursor-agent` (Cursor), `qwen` (Qwen Code), `opencode`, `llm` or `aichat`; or a custom command is set (the prompt goes on stdin, or replaces `{prompt}`) | the CLI's own model list when it has one (`agy models`, `llm models`…) |
+| **CLI command** | an AI CLI is installed: `claude` (Claude Code), `agy` (Google Antigravity), `gemini` (Gemini CLI), `codex` (OpenAI Codex), `copilot` (GitHub Copilot), `cursor-agent` (Cursor), `qwen` (Qwen Code), `opencode`, `llm` or `aichat`; or a custom command is set. The prompt goes on stdin; CLIs that ignore stdin (Antigravity, Copilot, Cursor, opencode) are told to read it from a temporary file, so long meetings fit. In a custom command, `{prompt}` passes it as an argument and `{prompt_file}` as a file | the CLI's own model list when it has one (`agy models`, `llm models`…) |
 
 The main window lets you switch backend, provider and model at any time. The ⟳
 buttons detect backends or list models again.
