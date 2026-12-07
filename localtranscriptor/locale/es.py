@@ -5,7 +5,6 @@ ES: dict[str, str] = {}
 ES.update({
     "Could not load Whisper on {devices}: {error}": "No se pudo cargar Whisper en {devices}: {error}",
     "Remote STT service": "Servicio STT remoto",
-    "Shared STT service": "Servicio STT compartido",
     "OpenVINO not available": "OpenVINO no disponible",
     "{cpu} ({threads} threads) | {devices}": "{cpu} ({threads} hilos) | {devices}",
     "typed": "escrito",
@@ -253,19 +252,14 @@ ES.update({
 ES.update({
     "Choose folder": "Elegir carpeta",
     "Preferences · {app}": "Preferencias · {app}",
-    "Automatic (service if present, otherwise local)": "Automático (servicio si existe, si no local)",
-    "Local in this process (OpenVINO)": "Local en este proceso (OpenVINO)",
-    "Remote HTTP service": "Servicio HTTP remoto",
     "empty = use the catalog model": "vacío = usar el modelo del catálogo",
     "auto-detect": "detectar automáticamente",
-    "Engine": "Motor",
     "Whisper device": "Dispositivo Whisper",
     "Catalog model": "Modelo del catálogo",
     "Custom model path": "Ruta de modelo propio",
     "Models folder": "Carpeta de modelos",
     "If the model is not downloaded, {app} will offer to download it.":
         "Si el modelo no está descargado, {app} ofrecerá descargarlo.",
-    "Remote service URL": "URL del servicio remoto",
     "Speech language": "Idioma del habla",
     "Speech to text": "Voz a texto",
     "System default": "Predeterminado del sistema",
@@ -357,11 +351,6 @@ ES.update({
 ES.update({
     "Speech model": "Modelo de voz",
     "Choose the Whisper model this app loads.": "Elige el modelo Whisper que carga la app.",
-    "Using the shared speech service": "Usando el servicio de voz compartido",
-    "Transcription runs on the service at {url}. A local model is optional: it is only used when that "
-    "service is not running.":
-        "La transcripción corre en el servicio de {url}. El modelo local es opcional: sólo se usa cuando ese "
-        "servicio no está activo.",
 })
 
 # Windows / macOS
@@ -484,4 +473,36 @@ ES.update({
     'No global shortcut is set.': 'No hay atajo global configurado.',
     'Transcribe the meeting or system audio': 'Transcribir la reunión o el audio del sistema',
     'no shortcut': 'sin atajo',
+    # --- speech engine: server or API
+    'A Whisper server shared with other apps, or a cloud service.': 'Un servidor Whisper compartido con otras apps, o un servicio en la nube.',
+    'API key': 'API key',
+    'Copied ✔': 'Copiado ✔',
+    'Copies a question to paste into any AI assistant: which cloud services offer this, their models, prices and limits.': 'Copia una pregunta para pegarla en cualquier asistente de IA: qué servicios en la nube lo ofrecen, sus modelos, precios y límites.',
+    'Copy prompt': 'Copiar prompt',
+    'Could not connect to {url}': 'No se pudo conectar a {url}',
+    'Custom': 'Personalizado',
+    'If the server fails, use local Whisper': 'Si el servidor falla, usar Whisper local',
+    'Local STT server': 'Servidor STT local',
+    'Local Whisper': 'Whisper local',
+    'Local server (this machine)': 'Servidor local (este equipo)',
+    'Local, in this app (recommended)': 'Local, en esta app (recomendado)',
+    'Read from {env}: {state}': 'Se lee de {env}: {state}',
+    'Sending one second of silence…': 'Enviando un segundo de silencio…',
+    'Server or API': 'Servidor o API',
+    'Speech-to-text engine': 'Motor de voz a texto',
+    'Test connection': 'Probar conexión',
+    'The service answered {code}: {body}': 'El servicio respondió {code}: {body}',
+    'The service did not answer in time': 'El servicio no respondió a tiempo',
+    'Transcription runs on the service at {url}. A local model is optional: it is only used when that service fails.': 'La transcripción se hace en el servicio de {url}. Un modelo local es opcional: solo se usa si ese servicio falla.',
+    'URL': 'URL',
+    'Using a speech server': 'Usando un servidor de voz',
+    'Which service to use? Ask your assistant:': '¿Qué servicio usar? Pregúntale a tu asistente:',
+    "Whisper runs on this machine's NPU, GPU or CPU. The audio never leaves it.": 'Whisper corre en la NPU, GPU o CPU de este equipo. El audio no sale de él.',
+    'With an API, the audio of your dictations and meetings is sent to that provider.': 'Con una API, el audio de tus dictados y reuniones se envía a ese proveedor.',
+    'as the server decides': 'el que decida el servidor',
+    'found': 'encontrada',
+    'not needed': 'no hace falta',
+    'not set': 'no definida',
+    'the key, or the variable that holds it ({env})': 'la clave, o la variable que la contiene ({env})',
+    '✔ It works · answered in {ms} ms': '✔ Funciona · respondió en {ms} ms',
 })

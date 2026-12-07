@@ -39,8 +39,12 @@ The interface is available in English and Spanish.
 | ECAPA voice embeddings (optional) | CPU with limited threads, in parallel with the NPU |
 | LLM | the chosen backend (llama.cpp/Ollama on a dGPU, cloud…) |
 
-If an OpenAI-compatible Whisper server is running (e.g. on `:8181`) and the engine is set
-to *Automatic*, that server is used and the NPU stays shared with other apps.
+Instead of Whisper in the app, the engine can be a **server or API** with an OpenAI-compatible
+`/v1/audio/transcriptions` endpoint: a Whisper server on this machine shared with other apps
+(e.g. `127.0.0.1:8181`, so the NPU loads the model once), or a cloud service (Groq, OpenAI,
+Mistral, or any URL). The API key can be the key itself or the name of the environment variable
+that holds it (`GROQ_API_KEY`…). *Test connection* sends one second of silence; if the server
+fails, the local Whisper takes over. With a cloud API, your audio is sent to that provider.
 
 ## LLM backends
 
@@ -177,7 +181,7 @@ Everything is editable in *Settings → Preferences* and stored in
 | Interface language | system language (English or Spanish) |
 | Whisper model / custom path / models folder | `whisper-large-v3-turbo-int8-ov` in `~/.local/share/local-transcriptor/models` |
 | Device | AUTO (NPU → GPU → CPU) |
-| Engine | Automatic (HTTP server if one exists, otherwise local) · configurable URL |
+| Engine | Local (Whisper in the app) or server/API: provider, URL, API key, model, local fallback |
 | Speech language | `es` (or auto-detect) |
 | Microphone, speech threshold, silences, max segment | default source, 0.5, 0.8 s / 0.6 s, 25 s |
 | Speaker labels | "You" / "System" (or "Tú" / "Sistema" for Spanish speech) |

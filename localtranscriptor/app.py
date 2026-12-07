@@ -52,6 +52,10 @@ def desktop_notify(title: str, body: str, urgent: bool = False) -> None:
 
 def run(argv: list[str]) -> int:
     cfg = AppConfig.load()
+    from .stt.remote import migrate_auto
+
+    if AppConfig.exists() and migrate_auto(cfg.stt):
+        cfg.save()
     set_language(cfg.ui_language)
     limit_cpu_threads(cfg.cpu_threads)
 

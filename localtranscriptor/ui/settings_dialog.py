@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
-    QInputDialog, QKeySequenceEdit, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
-    QTabWidget, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
+    QHBoxLayout, QInputDialog, QKeySequenceEdit, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
+    QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from .. import APP_NAME, desktop, models
@@ -15,6 +15,7 @@ from ..i18n import LANGUAGES, tr as _
 from ..llm import prompts as P
 from ..platforms import IS_LINUX, IS_MAC
 from .setup_dialog import gnome_to_qt, qt_to_gnome
+from .stt_engine import STTEngineBox
 
 
 def _path_row(edit: QLineEdit) -> QWidget:
@@ -45,13 +46,13 @@ class SettingsDialog(QDialog):
 
         # --- Speech to text
         stt = QWidget()
-        f = QFormLayout(stt)
-        self.backend = QComboBox()
-        for label, val in ((_("Automatic (service if present, otherwise local)"), "auto"),
-                           (_("Local in this process (OpenVINO)"), "local"),
-                           (_("Remote HTTP service"), "remote")):
-            self.backend.addItem(label, val)
-        self.backend.setCurrentIndex(self.backend.findData(cfg.stt.backend))
+        sl = QVBoxLayout(stt)
+        self.engine = STTEngineBox(cfg.stt)
+        sl.addWidget(self.engine)
+        lbox = QGroupBox(_("Local Whisper"))
+        sl.addWidget(lbox)
+        sl.addStretch(1)
+        f = QFormLayout(lbox)
         self.device = QComboBox()
         self.device.addItem("AUTO (NPU → GPU → CPU)", "AUTO")
         for d, name in detect().ov_devices.items():
@@ -66,7 +67,6 @@ class SettingsDialog(QDialog):
         self.model_path.setPlaceholderText(_("empty = use the catalog model"))
         self.models_dir = QLineEdit(cfg.models_dir)
         self.models_dir.setPlaceholderText(str(cfg.models_path))
-        self.remote_url = QLineEdit(cfg.stt.remote_url)
         self.language = QComboBox()
         self.language.setEditable(True)
         self.language.addItem(_("auto-detect"), "")
@@ -77,13 +77,11 @@ class SettingsDialog(QDialog):
             self.language.setCurrentIndex(idx)
         else:
             self.language.setCurrentText(cfg.stt.language)
-        f.addRow(_("Engine"), self.backend)
         f.addRow(_("Whisper device"), self.device)
         f.addRow(_("Catalog model"), self.model_id)
         f.addRow(_("Custom model path"), _path_row(self.model_path))
         f.addRow(_("Models folder"), _path_row(self.models_dir))
         f.addRow(QLabel(_("If the model is not downloaded, {app} will offer to download it.", app=APP_NAME)))
-        f.addRow(_("Remote service URL"), self.remote_url)
         f.addRow(_("Speech language"), self.language)
         tabs.addTab(stt, _("Speech to text"))
 
@@ -323,13 +321,12 @@ class SettingsDialog(QDialog):
     def apply(self) -> bool:
         """Copy values into the config. Returns True if the STT engine must be reloaded."""
         c = self.cfg
-        old = (c.stt.backend, c.stt.device, c.stt.model_path, c.stt.remote_url, c.stt.model_id, c.models_dir)
+        old = self._stt_key()
         c.stt.model_id = self.model_id.currentData()
         c.models_dir = self.models_dir.text().strip()
-        c.stt.backend = self.backend.currentData()
+        self.engine.apply(c.stt)
         c.stt.device = self.device.currentData()
         c.stt.model_path = self.model_path.text().strip()
-        c.stt.remote_url = self.remote_url.text().strip()
         lang = self.language.currentData() if self.language.currentText() == self.language.itemText(
             self.language.currentIndex()) else self.language.currentText().strip()
         c.stt.language = lang or ""
@@ -366,4 +363,11 @@ class SettingsDialog(QDialog):
         if c.llm.prompt != P.BUILTIN and not any(d["id"] == c.llm.prompt for d in self._custom):
             c.llm.prompt = P.BUILTIN
         c.save()
-        return old != (c.stt.backend, c.stt.device, c.stt.model_path, c.stt.remote_url, c.stt.model_id, c.models_dir)
+        return old != self._stt_key()
+
+    def _stt_key(self) -> tuple:
+        """Everything that requires reloading the speech engine."""
+        c = self.cfg
+        return (c.stt.backend, c.stt.device, c.stt.model_path, c.stt.remote_url, c.stt.model_id, c.models_dir,
+                c.stt.remote_provider, c.stt.remote_model, c.stt.remote_api_key, c.stt.fallback_local,
+                c.stt.language)

@@ -18,9 +18,9 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, desktop, fixes, models
 from ..config import AppConfig
 from ..doctor import FAIL, OK, WARN, run_checks
-from ..stt.engines import RemoteWhisper
 from ..i18n import LANGUAGES, language, set_language, tr as _
 from ..platforms import IS_MAC, shortcut_label
+from .stt_engine import STTEngineBox
 
 COLORS = {OK: "#2ecc71", WARN: "#f39c12", FAIL: "#e74c3c"}
 ICONS = {OK: "✔", WARN: "!", FAIL: "✘"}
@@ -191,7 +191,6 @@ class SetupDialog(QDialog):
         self._thread = None
         # Changes to the model are only kept if the user presses Finish.
         self._orig_model = (cfg.stt.model_id, cfg.stt.model_path)
-        self._shared_stt = cfg.stt.backend != "local" and RemoteWhisper.is_alive(cfg.stt.remote_url)
         self.setWindowTitle(_("Set up {app}", app=APP_NAME))
         self.resize(880, 760)
         lay = QVBoxLayout(self)
@@ -200,10 +199,10 @@ class SetupDialog(QDialog):
                     _("Let's check this machine and download what is needed."))
         elif models.whisper_ready(cfg):
             text = "<h3>" + _("Speech model") + "</h3>" + _("Choose the Whisper model this app loads.")
-        elif self._shared_stt:
-            text = ("<h3>" + _("Using the shared speech service") + "</h3>" +
+        elif cfg.stt.backend == "remote":
+            text = ("<h3>" + _("Using a speech server") + "</h3>" +
                     _("Transcription runs on the service at {url}. A local model is optional: it is only "
-                      "used when that service is not running.", url=cfg.stt.remote_url))
+                      "used when that service fails.", url=cfg.stt.remote_url))
         else:
             text = "<h3>" + _("The speech model is missing") + "</h3>" + _("Download it or choose an existing one.")
         intro = QLabel(text)
@@ -229,6 +228,11 @@ class SetupDialog(QDialog):
         if first_run:
             lay.addWidget(self.table, 1)
             lay.addWidget(self.fix)
+
+        # --- engine: local Whisper or a server/API
+        self.engine = STTEngineBox(cfg.stt)
+        self.engine.changed.connect(self._update_model_state)
+        lay.addWidget(self.engine)
 
         # --- modelo
         box = QGroupBox(_("Speech model (Whisper OpenVINO)"))
@@ -311,7 +315,7 @@ class SetupDialog(QDialog):
     def _fix_all_download(self) -> None:
         """"Fix everything" also downloads the chosen speech model if it is missing."""
         self._apply_model_choice()
-        if not models.whisper_ready(self.cfg) and self.btn_dl.isEnabled() and not self._shared_stt:
+        if not models.whisper_ready(self.cfg) and self.btn_dl.isEnabled() and not self.engine.is_remote():
             self._download()
 
     def _recheck(self) -> None:
@@ -346,7 +350,7 @@ class SetupDialog(QDialog):
         self.lbl_model.setText(_("✔ Ready at {path}", path=models.whisper_path(self.cfg)) if ready
                                else _("Will be saved to {path}", path=models.whisper_path(self.cfg)))
         self.btn_dl.setEnabled(not ready)
-        self.bb.button(QDialogButtonBox.Ok).setEnabled(ready or self.cfg.stt.backend == "remote" or self._shared_stt)
+        self.bb.button(QDialogButtonBox.Ok).setEnabled(ready or self.engine.is_remote())
 
     def _download(self) -> None:
         self._apply_model_choice()
@@ -386,6 +390,7 @@ class SetupDialog(QDialog):
 
     def _finish(self) -> None:
         self._apply_model_choice()
+        self.engine.apply(self.cfg.stt)
         lang = self.cb_lang.currentData()
         if lang != language():
             self.cfg.ui_language = lang

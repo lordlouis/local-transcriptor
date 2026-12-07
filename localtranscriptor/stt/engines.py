@@ -2,13 +2,15 @@
 
 * ``OpenVINOWhisper``: Whisper loaded in this process on NPU/GPU/CPU.
 * ``RemoteWhisper``: any OpenAI-compatible ``/v1/audio/transcriptions`` endpoint
-  (for example a Whisper server shared with other apps).
+  (a Whisper server shared with other apps, or a cloud API; presets in remote.py).
+* ``FallbackEngine``: the remote one, with local Whisper when it fails.
 
 Both are thread-safe: inference calls are serialized because the NPU only runs
 one request at a time.
 """
 from __future__ import annotations
 
+import platform
 import threading
 import time
 from dataclasses import dataclass
@@ -40,6 +42,14 @@ class STTEngine:
         pass
 
 
+def _device_properties(device: str) -> dict:
+    # ARM CPUs (Apple Silicon) default to fp16 inference, and Whisper then loops on one
+    # token ("Hello world!!!!!!…"). Keep it in f32 there.
+    if device == "CPU" and platform.machine().lower() in ("arm64", "aarch64"):
+        return {"INFERENCE_PRECISION_HINT": "f32"}
+    return {}
+
+
 class OpenVINOWhisper(STTEngine):
     def __init__(self, model_path: str, device: str = "AUTO", language: str = "es"):
         import openvino_genai as ov_genai
@@ -53,7 +63,7 @@ class OpenVINOWhisper(STTEngine):
         for dev in candidates:
             try:
                 t0 = time.time()
-                self.pipe = ov_genai.WhisperPipeline(model_path, device=dev)
+                self.pipe = ov_genai.WhisperPipeline(model_path, device=dev, **_device_properties(dev))
                 self.device = dev
                 self.load_seconds = time.time() - t0
                 break
@@ -86,11 +96,14 @@ class OpenVINOWhisper(STTEngine):
 
 
 class RemoteWhisper(STTEngine):
-    def __init__(self, url: str, language: str = "es"):
+    def __init__(self, url: str, language: str = "es", api_key: str = "", model: str = "whisper",
+                 name: str = ""):
         self.url = url
         self.language = language
-        self.client = httpx.Client(timeout=httpx.Timeout(60.0, connect=3.0))
-        self.name = _("Remote STT service")
+        self.model = model or "whisper"
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self.client = httpx.Client(timeout=httpx.Timeout(60.0, connect=3.0), headers=headers)
+        self.name = name or _("Remote STT service")
         self.device = url.split("/")[2] if "//" in url else url
         self._lock = threading.Lock()
 
@@ -105,17 +118,93 @@ class RemoteWhisper(STTEngine):
 
     def transcribe(self, pcm: bytes, language: str | None = None) -> STTResult:
         t0 = time.time()
+        lang = language or self.language
         with self._lock:
             r = self.client.post(
                 self.url,
                 files={"file": ("audio.wav", to_wav_bytes(pcm), "audio/wav")},
-                data={"model": "whisper", **({"language": lang} if (lang := language or self.language) else {})},
+                data={"model": self.model, **({"language": lang} if lang else {})},
             )
-        r.raise_for_status()
-        return STTResult(r.json().get("text", "").strip(), time.time() - t0, len(pcm) / 32000)
+        if r.status_code >= 400:
+            raise RemoteError(_("The service answered {code}: {body}", code=r.status_code,
+                                body=_error_text(r)))
+        try:
+            text = r.json().get("text", "")
+        except ValueError:
+            text = r.text
+        return STTResult(text.strip(), time.time() - t0, len(pcm) / 32000)
 
     def close(self) -> None:
         self.client.close()
+
+
+class RemoteError(RuntimeError):
+    pass
+
+
+def _error_text(r: httpx.Response) -> str:
+    try:
+        err = r.json().get("error") or r.json().get("detail") or r.json()
+        if isinstance(err, dict):
+            err = err.get("message") or err
+        return str(err)[:300]
+    except ValueError:
+        return r.text.strip()[:300]
+
+
+def test_remote(url: str, api_key: str, model: str, language: str = "") -> float:
+    """Send one second of silence; returns the seconds it took. Raises with a readable message."""
+    eng = RemoteWhisper(url, language, api_key, model)
+    try:
+        t0 = time.time()
+        eng.transcribe(np.zeros(16000, dtype=np.int16).tobytes())
+        return time.time() - t0
+    except httpx.ConnectError as exc:
+        raise RemoteError(_("Could not connect to {url}", url=url)) from exc
+    except httpx.TimeoutException as exc:
+        raise RemoteError(_("The service did not answer in time")) from exc
+    finally:
+        eng.close()
+
+
+class FallbackEngine(STTEngine):
+    """The server or API first; Whisper in this process when it fails.
+
+    After a failure the server is skipped for a minute, so each phrase does not wait
+    for a timeout while it is down.
+    """
+
+    RETRY_AFTER = 60.0
+
+    def __init__(self, primary: RemoteWhisper, make_local):
+        self.primary = primary
+        self._make_local = make_local
+        self.local: STTEngine | None = None
+        self._failed_at = 0.0
+        self._error: Exception | None = None
+        self._lock = threading.Lock()
+        self.name, self.device = primary.name, primary.device
+
+    def transcribe(self, pcm: bytes, language: str | None = None) -> STTResult:
+        if time.time() - self._failed_at > self.RETRY_AFTER:
+            try:
+                return self.primary.transcribe(pcm, language)
+            except (httpx.HTTPError, RemoteError) as exc:
+                self._failed_at, self._error = time.time(), exc
+                print(f"[stt] {self.primary.url} failed, using local Whisper: {exc}")
+        with self._lock:
+            if self.local is None:
+                try:
+                    self.local = self._make_local()
+                except ModelMissing:  # no local model: report the server's error instead
+                    self._failed_at = 0.0
+                    raise RemoteError(str(self._error)) from None
+        return self.local.transcribe(pcm, language)
+
+    def close(self) -> None:
+        self.primary.close()
+        if self.local:
+            self.local.close()
 
 
 class ModelMissing(FileNotFoundError):
@@ -124,16 +213,23 @@ class ModelMissing(FileNotFoundError):
 
 def create_engine(app_cfg: AppConfig) -> STTEngine:
     from ..models import whisper_path, whisper_ready
+    from . import remote
 
     cfg = app_cfg.stt
-    if cfg.backend == "remote" or (cfg.backend == "auto" and RemoteWhisper.is_alive(cfg.remote_url)):
-        eng = RemoteWhisper(cfg.remote_url, cfg.language)
-        if cfg.backend == "auto":
-            eng.name = _("Shared STT service")
-        return eng
-    if not whisper_ready(app_cfg):
-        raise ModelMissing(str(whisper_path(app_cfg)))
-    return OpenVINOWhisper(str(whisper_path(app_cfg)), cfg.device, cfg.language)
+
+    def local() -> STTEngine:
+        if not whisper_ready(app_cfg):
+            raise ModelMissing(str(whisper_path(app_cfg)))
+        return OpenVINOWhisper(str(whisper_path(app_cfg)), cfg.device, cfg.language)
+
+    if cfg.backend == "remote":
+        p = remote.provider(cfg.remote_provider)
+        name = _("Local STT server") if p.id == "local-server" else (
+            p.label if p.id != "custom" else _("Remote STT service"))
+        eng = RemoteWhisper(cfg.remote_url, cfg.language, remote.resolve_key(cfg.remote_api_key),
+                            remote.model_for(cfg), name)
+        return FallbackEngine(eng, local) if cfg.fallback_local else eng
+    return local()
 
 
 # Typical Whisper hallucinations on silence/noise.

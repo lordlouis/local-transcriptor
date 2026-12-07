@@ -19,14 +19,22 @@ SAMPLE_RATE = 16000
 
 @dataclass
 class STTConfig:
-    # auto: use the HTTP server if it answers, otherwise load Whisper in this process.
-    backend: str = "auto"  # auto | local | remote
+    # local: Whisper loaded in this process. remote: a server or API (see stt/remote.py).
+    # ("auto", from older versions, is migrated by stt.remote.migrate_auto.)
+    backend: str = "local"  # local | remote
     # Catalog model (see models.py); downloaded into models_dir when missing.
     model_id: str = "whisper-large-v3-turbo-int8-ov"
     # Explicit path to an existing OpenVINO model (takes precedence over model_id).
     model_path: str = ""
     device: str = "AUTO"  # AUTO (NPU>GPU>CPU) | NPU | GPU | CPU
+    # Server or API: preset id from stt/remote.py PROVIDERS, endpoint, model and API key.
+    remote_provider: str = "local-server"
     remote_url: str = "http://127.0.0.1:8181/v1/audio/transcriptions"
+    remote_model: str = ""  # "" = the preset's first model
+    # The key itself, or the name of an environment variable (or Goose secret) holding it.
+    remote_api_key: str = ""
+    # If the server or API fails, transcribe with the local Whisper (when it is downloaded).
+    fallback_local: bool = True
     language: str = "es"  # Whisper language code; "" = auto-detect
 
 

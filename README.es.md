@@ -39,8 +39,13 @@ La interfaz está en inglés y en español.
 | Huellas de voz ECAPA (opcional) | CPU con hilos limitados, en paralelo con la NPU |
 | LLM | el sistema elegido (llama.cpp/Ollama en dGPU, nube…) |
 
-Si hay un servidor Whisper compatible con OpenAI activo (por ejemplo en `:8181`) y el
-motor está en *Automático*, se usa ése y la NPU queda compartida con otras apps.
+En lugar de Whisper dentro de la app, el motor puede ser un **servidor o API** con el endpoint
+`/v1/audio/transcriptions` compatible con OpenAI: un servidor Whisper en este equipo compartido
+con otras apps (p. ej. `127.0.0.1:8181`, así la NPU carga el modelo una sola vez), o un servicio
+en la nube (Groq, OpenAI, Mistral o cualquier URL). La API key puede ser la clave o el nombre de
+la variable de entorno que la contiene (`GROQ_API_KEY`…). *Probar conexión* envía un segundo de
+silencio; si el servidor falla, entra el Whisper local. Con una API en la nube, tu audio se
+envía a ese proveedor.
 
 ## Sistemas LLM
 
@@ -179,7 +184,7 @@ Todo se edita en *Ajustes → Preferencias* y se guarda en
 | Idioma de la interfaz | el del sistema (inglés o español) |
 | Modelo Whisper / ruta propia / carpeta de modelos | `whisper-large-v3-turbo-int8-ov` en `~/.local/share/local-transcriptor/models` |
 | Dispositivo | AUTO (NPU → GPU → CPU) |
-| Motor | Automático (servidor HTTP si existe, si no local) · URL configurable |
+| Motor | Local (Whisper en la app) o servidor/API: proveedor, URL, API key, modelo, respaldo local |
 | Idioma del habla | `es` (o detección automática) |
 | Micrófono, umbral de voz, silencios, fragmento máximo | fuente predeterminada, 0,5, 0,8 s / 0,6 s, 25 s |
 | Etiquetas de hablantes | "Tú" / "Sistema" (o "You" / "System" si hablas en inglés) |

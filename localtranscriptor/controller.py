@@ -82,14 +82,6 @@ class Controller(QObject):
             self.stt_ready.emit(self.stt.name, self.stt.device)
             self.status.emit(_("Ready · {engine}", engine=self.stt.name))
         except ModelMissing as exc:
-            # At login the shared STT service may start after us: wait for it before asking.
-            if self.cfg.stt.backend == "auto":
-                from .stt.engines import RemoteWhisper
-
-                for _i in range(10):
-                    time.sleep(2)
-                    if RemoteWhisper.is_alive(self.cfg.stt.remote_url):
-                        return self._load_stt()
             self.status.emit(_("The speech model has not been downloaded"))
             self.model_missing.emit(str(exc))
         except Exception as exc:  # noqa: BLE001
