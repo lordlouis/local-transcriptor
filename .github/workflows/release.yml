@@ -65,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-14]  # macos-14: Apple Silicon
+        os: [windows-latest, macos-latest]  # macos-latest: Apple Silicon
     runs-on: ${{ matrix.os }}
     defaults:
       run:

@@ -2,10 +2,20 @@
 
 *[Leer en español](README.es.md)*
 
-**Fully local** dictation and meeting transcription for Ubuntu, with experimental Windows and macOS builds. Speech recognition
+**Fully local** dictation and meeting transcription for **Ubuntu, Windows and macOS**. Speech recognition
 runs on the **Intel NPU** (or GPU/CPU) with OpenVINO. The app has a tray icon, global
 shortcuts, and writes meeting minutes with the LLM you already use: Goose, Ollama,
-LM Studio, llama.cpp, any OpenAI-compatible API, or a CLI such as Claude Code.
+LM Studio, llama.cpp, any OpenAI-compatible API, or a CLI such as Claude Code, Antigravity, Gemini CLI or Codex.
+
+| System | Installer | Whisper runs on |
+|---|---|---|
+| Ubuntu 22.04 or newer (x86-64) | `.deb` | Intel NPU → GPU → CPU |
+| Windows 10/11 (x64) | `-setup.exe` | Intel NPU → GPU → CPU |
+| macOS 12 or newer (Apple Silicon) | `.pkg` | CPU |
+
+Download them from [Releases](https://github.com/lordlouis/local-transcriptor/releases). The Windows and
+macOS versions are new in 0.2.0: CI installs and tests them on both systems, but they have had little use on
+real machines yet, so please report what works and what doesn't.
 
 The interface is available in English and Spanish.
 
@@ -48,7 +58,7 @@ buttons detect backends or list models again.
 
 ## Installation
 
-### Option A: .deb package (recommended)
+### Ubuntu: .deb package (recommended)
 
 Download the `.deb` from [Releases](https://github.com/lordlouis/local-transcriptor/releases) and run:
 
@@ -77,7 +87,7 @@ that: it does not download Whisper. Pass `--ecapa-path` to reuse an ECAPA model 
 local-transcriptor setup --diarization [--ecapa-path ~/models/ecapa-voxceleb]
 ```
 
-### Option B: from source (no sudo)
+### Ubuntu: from source (no sudo)
 
 ```bash
 git clone https://github.com/lordlouis/local-transcriptor && cd local-transcriptor
@@ -90,7 +100,7 @@ git clone https://github.com/lordlouis/local-transcriptor && cd local-transcript
 
 To uninstall, run `sudo apt remove local-transcriptor` or `./uninstall.sh [--purge]`.
 
-### Option C: Windows and macOS (experimental)
+### Windows and macOS
 
 Download from [Releases](https://github.com/lordlouis/local-transcriptor/releases):
 
@@ -123,7 +133,7 @@ on Windows, the uninstall). Real microphones, system
 audio, global shortcuts and typing are not available on those runners, so they are untested on real
 hardware: please report what works.
 
-### System requirements
+### System requirements (Ubuntu)
 
 | Needed for | Package |
 |---|---|

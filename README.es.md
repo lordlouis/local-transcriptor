@@ -2,10 +2,20 @@
 
 *[Read in English](README.md)*
 
-Dictado y transcripción de reuniones **100 % local** para Ubuntu, con versiones experimentales para Windows y macOS. El reconocimiento de
+Dictado y transcripción de reuniones **100 % local** para **Ubuntu, Windows y macOS**. El reconocimiento de
 voz corre en la **NPU de Intel** (o GPU/CPU) con OpenVINO. La app tiene icono en la
 bandeja, atajos globales y genera minutas con el LLM que ya usas: Goose, Ollama,
-LM Studio, llama.cpp, cualquier API compatible con OpenAI o una CLI como Claude Code.
+LM Studio, llama.cpp, cualquier API compatible con OpenAI o una CLI como Claude Code, Antigravity, Gemini CLI o Codex.
+
+| Sistema | Instalador | Whisper corre en |
+|---|---|---|
+| Ubuntu 22.04 o más reciente (x86-64) | `.deb` | NPU Intel → GPU → CPU |
+| Windows 10/11 (x64) | `-setup.exe` | NPU Intel → GPU → CPU |
+| macOS 12 o más reciente (Apple Silicon) | `.pkg` | CPU |
+
+Descárgalos desde [Releases](https://github.com/lordlouis/local-transcriptor/releases). Las versiones de
+Windows y macOS son nuevas en la 0.2.0: el CI las instala y prueba en ambos sistemas, pero todavía se han usado
+poco en equipos reales, así que reporta lo que funcione y lo que no.
 
 La interfaz está en inglés y en español.
 
@@ -48,7 +58,7 @@ En la ventana principal cambias sistema, proveedor y modelo cuando quieras. Los 
 
 ## Instalación
 
-### Opción A: paquete .deb (recomendada)
+### Ubuntu: paquete .deb (recomendada)
 
 Descarga el `.deb` de [Releases](https://github.com/lordlouis/local-transcriptor/releases) y ejecuta:
 
@@ -78,7 +88,7 @@ hace eso: no descarga Whisper. Con `--ecapa-path` reutilizas un modelo ECAPA que
 local-transcriptor setup --diarization [--ecapa-path ~/modelos/ecapa-voxceleb]
 ```
 
-### Opción B: desde el código fuente (sin sudo)
+### Ubuntu: desde el código fuente (sin sudo)
 
 ```bash
 git clone https://github.com/lordlouis/local-transcriptor && cd local-transcriptor
@@ -91,7 +101,7 @@ git clone https://github.com/lordlouis/local-transcriptor && cd local-transcript
 
 Para desinstalar: `sudo apt remove local-transcriptor` o `./uninstall.sh [--purge]`.
 
-### Opción C: Windows y macOS (experimental)
+### Windows y macOS
 
 Descarga desde [Releases](https://github.com/lordlouis/local-transcriptor/releases):
 
@@ -125,7 +135,7 @@ arranque de la ventana y, en Windows, la desinstalación).
 Esos runners no tienen micrófono, audio del sistema, atajos ni escritura reales, así que eso no está
 probado en hardware real: reporta lo que funcione.
 
-### Requisitos del equipo
+### Requisitos del equipo (Ubuntu)
 
 | Necesario para | Paquete |
 |---|---|
