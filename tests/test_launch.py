@@ -1,5 +1,6 @@
 """How the app relaunches itself (autostart, ctl) in each installer layout."""
 import sys
+from pathlib import Path
 
 from localtranscriptor import desktop, platforms
 
@@ -7,7 +8,7 @@ from localtranscriptor import desktop, platforms
 def test_app_bundle_found_from_venv(monkeypatch):
     monkeypatch.setattr(platforms, "IS_MAC", True)
     monkeypatch.setattr(sys, "prefix", "/Applications/Local Transcriptor.app/Contents/Resources/venv")
-    assert str(platforms.app_bundle()) == "/Applications/Local Transcriptor.app"
+    assert platforms.app_bundle() == Path("/Applications/Local Transcriptor.app")
 
 
 def test_no_bundle_outside_mac(monkeypatch):
@@ -20,7 +21,7 @@ def test_mac_relaunches_through_bundle(monkeypatch):
     monkeypatch.setattr(desktop, "IS_MAC", True)
     monkeypatch.setattr(platforms, "IS_MAC", True)
     monkeypatch.setattr(sys, "prefix", "/Applications/Local Transcriptor.app/Contents/Resources/venv")
-    assert desktop.app_argv() == ["/Applications/Local Transcriptor.app/Contents/MacOS/LocalTranscriptor"]
+    assert desktop.app_argv() == [str(Path("/Applications/Local Transcriptor.app/Contents/MacOS/LocalTranscriptor"))]
 
 
 def test_windows_uses_pythonw(monkeypatch, tmp_path):

@@ -125,7 +125,9 @@ class ProcessClient(LLMClient):
         self._proc = subprocess.Popen(
             [exe, *args],
             stdin=subprocess.PIPE if self.stdin_prompt else subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env, bufsize=1, cwd=cwd,
+            # AI CLIs speak UTF-8; the Windows default (cp1252…) would garble accents and ñ
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+            env=self.env, bufsize=1, cwd=cwd,
         )
         if self.stdin_prompt:
             # Write from a thread so a chatty process cannot deadlock on a full pipe.

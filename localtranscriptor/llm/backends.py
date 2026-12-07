@@ -287,7 +287,8 @@ class CommandBackend(Backend):
         if lister:
             try:
                 out = subprocess.run([find_executable(lister[0]), *lister[1:]], capture_output=True, text=True,
-                                     timeout=20, env=dict(os.environ, NO_COLOR="1")).stdout
+                                     encoding="utf-8", errors="replace", timeout=20,
+                                     env=dict(os.environ, NO_COLOR="1")).stdout
                 found = _parse_model_list(out, provider)
                 if found:
                     return found
