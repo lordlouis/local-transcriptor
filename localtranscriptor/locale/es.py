@@ -333,8 +333,6 @@ ES.update({
     "Use existing folder…": "Usar carpeta existente…",
     "LLM for summaries (detected on this machine)": "LLM para las minutas (detectado en este equipo)",
     "Start {app} with the session (hidden in the tray)": "Iniciar {app} con la sesión (oculto en la bandeja)",
-    "Create global shortcuts: Super+Alt+D dictation · Super+Alt+R meeting":
-        "Crear atajos globales: Super+Alt+D dictado · Super+Alt+R reunión",
     "Reuse your current dictar_global.sh shortcut ({key}) for {app}":
         "Reutilizar tu atajo actual de dictar_global.sh ({key}) para {app}",
     "Desktop integration": "Integración con el escritorio",
@@ -372,4 +370,42 @@ ES.update({
     "service is not running.":
         "La transcripción corre en el servicio de {url}. El modelo local es opcional: sólo se usa cuando ese "
         "servicio no está activo.",
+})
+
+# Windows / macOS
+ES.update({
+    "Accessibility permission": "Permiso de Accesibilidad",
+    "Audio capture failed": "Falló la captura de audio",
+    "Connect a microphone or allow access in the system privacy settings":
+        "Conecta un micrófono o permite el acceso en la privacidad del sistema",
+    "Create global shortcuts: {dictate} dictation · {meeting} meeting":
+        "Crear atajos globales: {dictate} dictado · {meeting} reunión",
+    "Global shortcuts unavailable": "Atajos globales no disponibles",
+    "If your CPU is a Core Ultra, update the Intel NPU driver: {url}":
+        "Si tu CPU es Core Ultra, actualiza el driver de la NPU de Intel: {url}",
+    "Install BlackHole ({url}) and send the meeting audio to it with a Multi-Output Device":
+        "Instala BlackHole ({url}) y envíale el audio de la reunión con un Dispositivo de salida múltiple",
+    "Install a loopback device such as BlackHole and send the meeting audio to it. Recording the microphone only.":
+        "Instala un dispositivo de loopback como BlackHole y envíale el audio de la reunión. "
+        "Se grabará sólo el micrófono.",
+    "Speaker identification needs torch, which this packaged build does not include. Install from source (pip) "
+    "to use it.":
+        "La identificación de hablantes necesita torch, que este paquete no incluye. Instala desde el código "
+        "(pip) para usarla.",
+    "System Settings → Privacy & Security → Accessibility → enable {app}":
+        "Ajustes del Sistema → Privacidad y seguridad → Accesibilidad → activa {app}",
+    "System audio": "Audio del sistema",
+    "System audio (WASAPI loopback)": "Audio del sistema (loopback WASAPI)",
+    "System audio not available": "Audio del sistema no disponible",
+    "Type text and global shortcuts (pynput)": "Escribir texto y atajos globales (pynput)",
+    "macOS asks for the Accessibility permission the first time.":
+        "macOS pide el permiso de Accesibilidad la primera vez.",
+    "macOS cannot record other apps by itself; meetings record the mic only":
+        "macOS no puede grabar otras apps por sí solo; las reuniones graban sólo el micrófono",
+    "needed to record audio": "necesario para grabar audio",
+    "needed to type the dictation and to use global shortcuts": "necesario para escribir el dictado y usar atajos globales",
+    "no output device": "sin dispositivo de salida",
+    "none found": "no se encontró ninguno",
+    "{app} listens for these shortcuts while it runs. Empty = no shortcut.":
+        "{app} escucha estos atajos mientras está abierta. Vacío = sin atajo.",
 })

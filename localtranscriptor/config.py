@@ -1,4 +1,4 @@
-"""Persistent settings in ~/.config/local-transcriptor/config.json."""
+"""Persistent settings (~/.config/local-transcriptor/config.json on Linux; see platforms.py)."""
 from __future__ import annotations
 
 import json
@@ -7,12 +7,12 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import APP_ID
+from .platforms import config_dir, data_dir
 
-CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / APP_ID
+CONFIG_DIR = config_dir(APP_ID)
 CONFIG_FILE = CONFIG_DIR / "config.json"
-DATA_DIR = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / APP_ID
+DATA_DIR = data_dir(APP_ID)
 PROMPTS_DIR = CONFIG_DIR / "prompts"
-RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
 
 SAMPLE_RATE = 16000
 

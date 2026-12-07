@@ -20,6 +20,7 @@ from ..config import AppConfig
 from ..doctor import FAIL, OK, WARN, run_checks
 from ..stt.engines import RemoteWhisper
 from ..i18n import LANGUAGES, language, set_language, tr as _
+from ..platforms import IS_MAC, shortcut_label
 
 COLORS = {OK: "#2ecc71", WARN: "#f39c12", FAIL: "#e74c3c"}
 ICONS = {OK: "✔", WARN: "!", FAIL: "✘"}
@@ -39,6 +40,8 @@ def qt_to_gnome(seq: QKeySequence) -> str:
         return ""
     parts = s.split(",")[0].split("+")
     mods = {"Ctrl": "<Control>", "Alt": "<Alt>", "Shift": "<Shift>", "Meta": "<Super>"}
+    if IS_MAC:  # Qt's portable "Ctrl" is the Command key on macOS, "Meta" is Control
+        mods.update({"Ctrl": "<Super>", "Meta": "<Control>"})
     key = parts[-1]
     key = key.lower() if len(key) == 1 else _QT2GDK.get(key, key)
     return "".join(mods.get(p, "") for p in parts[:-1]) + key
@@ -48,6 +51,8 @@ def gnome_to_qt(binding: str) -> QKeySequence:
     if not binding:
         return QKeySequence()
     rep = {"<Control>": "Ctrl+", "<Primary>": "Ctrl+", "<Alt>": "Alt+", "<Shift>": "Shift+", "<Super>": "Meta+"}
+    if IS_MAC:
+        rep.update({"<Control>": "Meta+", "<Primary>": "Meta+", "<Super>": "Ctrl+"})
     out = binding
     for k, v in rep.items():
         out = out.replace(k, v)
@@ -195,9 +200,11 @@ class SetupDialog(QDialog):
 
         # --- desktop integration
         self.chk_auto = QCheckBox(_("Start {app} with the session (hidden in the tray)", app=APP_NAME))
-        self.chk_keys = QCheckBox(_("Create global shortcuts: Super+Alt+D dictation · Super+Alt+R meeting"))
+        self.chk_keys = QCheckBox(_("Create global shortcuts: {dictate} dictation · {meeting} meeting",
+                                    dictate=shortcut_label(desktop.SHORTCUTS["dictate"][2]),
+                                    meeting=shortcut_label(desktop.SHORTCUTS["meeting"][2])))
         self.chk_legacy = QCheckBox()
-        legacy = desktop.legacy_shortcuts() if desktop.gnome_available() else []
+        legacy = desktop.legacy_shortcuts()
         if legacy:
             self.chk_legacy.setText(_("Reuse your current dictar_global.sh shortcut ({key}) for {app}", key=legacy[0][1],
                                        app=APP_NAME))
@@ -206,8 +213,8 @@ class SetupDialog(QDialog):
             ibox = QGroupBox(_("Desktop integration"))
             il = QVBoxLayout(ibox)
             self.chk_auto.setChecked(True)
-            self.chk_keys.setChecked(desktop.gnome_available())
-            self.chk_keys.setEnabled(desktop.gnome_available())
+            self.chk_keys.setChecked(desktop.shortcuts_available())
+            self.chk_keys.setEnabled(desktop.shortcuts_available())
             il.addWidget(self.chk_auto)
             il.addWidget(self.chk_keys)
             if legacy:

@@ -38,3 +38,74 @@ jobs:
         with:
           files: dist/*.deb
           generate_release_notes: true
+
+  # Windows and macOS binaries (PyInstaller). Each one is built, then checked on the
+  # runner itself: unit tests, the bundled app's selftest (Qt, VAD, shortcuts, and a
+  # real Whisper transcription of speech synthesized by the OS), and a GUI launch.
+  binaries:
+    needs: build  # the Linux job creates the release; this one only adds files to it
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            exe: dist/LocalTranscriptor/local-transcriptor.exe
+            gui: dist/LocalTranscriptor/LocalTranscriptor.exe
+            asset: dist/*.zip
+          - os: macos-14  # Apple Silicon
+            exe: dist/Local Transcriptor.app/Contents/MacOS/LocalTranscriptor
+            gui: dist/Local Transcriptor.app/Contents/MacOS/LocalTranscriptor
+            asset: dist/*.dmg
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install ".[npu,build]" pytest
+      - name: Tests
+        run: pytest -q tests
+      - name: Version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: Build
+        run: python packaging/pyinstaller/build.py
+      - name: Speech sample (macOS)
+        if: runner.os == 'macOS'
+        run: say -o speech.wav --file-format=WAVE --data-format=LEI16@16000 "Hello world. This is a transcription test."
+      - name: Speech sample (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $s.SetOutputToWaveFile("$PWD\speech.wav")
+          $s.Speak("Hello world. This is a transcription test.")
+          $s.Dispose()
+      - name: Selftest of the bundled app
+        env:
+          QT_QPA_PLATFORM: offscreen
+          SELFTEST_TRACE: "1"
+        run: |
+          "${{ matrix.exe }}" selftest --wav speech.wav --expect hello test --models-dir "$RUNNER_TEMP/models"
+          "${{ matrix.exe }}" doctor || true
+      - name: GUI starts and stays up
+        run: |
+          "${{ matrix.gui }}" --show &
+          pid=$!
+          sleep 20
+          if ! kill -0 "$pid" 2>/dev/null; then echo "the app exited early"; exit 1; fi
+          kill "$pid" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-transcriptor-${{ runner.os }}
+          path: ${{ matrix.asset }}
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.asset }}

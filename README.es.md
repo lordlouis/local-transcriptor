@@ -2,7 +2,7 @@
 
 *[Read in English](README.md)*
 
-Dictado y transcripción de reuniones **100 % local** para Ubuntu. El reconocimiento de
+Dictado y transcripción de reuniones **100 % local** para Ubuntu, con versiones experimentales para Windows y macOS. El reconocimiento de
 voz corre en la **NPU de Intel** (o GPU/CPU) con OpenVINO. La app tiene icono en la
 bandeja, atajos globales y genera minutas con el LLM que ya usas: Goose, Ollama,
 LM Studio, llama.cpp, cualquier API compatible con OpenAI o una CLI como Claude Code.
@@ -53,7 +53,7 @@ En la ventana principal cambias sistema, proveedor y modelo cuando quieras. Los 
 Descarga el `.deb` de [Releases](https://github.com/lordlouis/local-transcriptor/releases) y ejecuta:
 
 ```bash
-sudo apt install ./local-transcriptor_0.1.3_amd64.deb
+sudo apt install ./local-transcriptor_0.2.0_amd64.deb
 ```
 
 El paquete instala la app en `/opt/local-transcriptor`. Después crea su entorno Python
@@ -87,6 +87,32 @@ git clone https://github.com/lordlouis/local-transcriptor && cd local-transcript
 
 Para desinstalar: `sudo apt remove local-transcriptor` o `./uninstall.sh [--purge]`.
 
+### Opción C: Windows y macOS (experimental)
+
+Descarga desde [Releases](https://github.com/lordlouis/local-transcriptor/releases):
+
+- **Windows 10/11 x64**: `LocalTranscriptor-<versión>-windows-x64.zip`. Descomprímelo donde quieras y
+  ejecuta `LocalTranscriptor.exe`. `local-transcriptor.exe`, en la misma carpeta, corre `doctor`, `setup`, etc.
+- **macOS 12+ con Apple Silicon**: `LocalTranscriptor-<versión>-macos-arm64.dmg`. Arrastra la app a
+  Aplicaciones.
+
+Los binarios no están firmados. Windows SmartScreen muestra «Windows protegió tu PC»: haz clic en *Más
+información → Ejecutar de todas formas*. macOS dice que la app «no se puede abrir»: haz clic derecho, elige
+*Abrir* y confirma (o ejecuta `xattr -dr com.apple.quarantine "/Applications/Local Transcriptor.app"`).
+
+| | Windows | macOS |
+|---|---|---|
+| Whisper | NPU (Core Ultra, driver de Intel actual) → GPU → CPU | CPU (OpenVINO en Apple Silicon); mejor *Small* o *Medium* |
+| Audio del sistema en reuniones | loopback WASAPI de la salida predeterminada | necesita un dispositivo virtual como [BlackHole](https://existential.audio/blackhole/) que reciba el audio de la reunión (Dispositivo de salida múltiple); sin él sólo se graba el micrófono |
+| Escribir el dictado, atajos globales | integrado (Ctrl+Alt+D / Ctrl+Alt+R) | integrado (Ctrl+Option+D / R); da permiso de *Accesibilidad* en Ajustes del Sistema → Privacidad y seguridad |
+| Detección de micrófono apagado | sólo señal nula | sólo señal nula; macOS pide acceso al micrófono |
+| Identificación de hablantes | no incluida (necesita torch: instala desde el código) | igual |
+
+El CI construye cada binario en los runners de Windows y macOS de GitHub y lo revisa ahí (pruebas, un
+selftest de la app empaquetada que transcribe voz sintetizada por el sistema y el arranque de la ventana).
+Esos runners no tienen micrófono, audio del sistema, atajos ni escritura reales, así que eso no está
+probado en hardware real: reporta lo que funcione.
+
 ### Requisitos del equipo
 
 | Necesario para | Paquete |
@@ -113,6 +139,7 @@ local-transcriptor models                # catálogo de modelos Whisper
 local-transcriptor mic-watch             # probar la detección de micrófono apagado
 local-transcriptor unintegrate           # quitar atajos y autoarranque
 local-transcriptor-ctl dictate|meeting|meeting-sysonly|summary|show|quit
+local-transcriptor selftest [--wav F --expect W…]   # revisión de punta a punta de un build (CI)
 ```
 
 ## Configuración

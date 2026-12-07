@@ -2,7 +2,7 @@
 
 *[Leer en español](README.es.md)*
 
-**Fully local** dictation and meeting transcription for Ubuntu. Speech recognition
+**Fully local** dictation and meeting transcription for Ubuntu, with experimental Windows and macOS builds. Speech recognition
 runs on the **Intel NPU** (or GPU/CPU) with OpenVINO. The app has a tray icon, global
 shortcuts, and writes meeting minutes with the LLM you already use: Goose, Ollama,
 LM Studio, llama.cpp, any OpenAI-compatible API, or a CLI such as Claude Code.
@@ -53,7 +53,7 @@ buttons detect backends or list models again.
 Download the `.deb` from [Releases](https://github.com/lordlouis/local-transcriptor/releases) and run:
 
 ```bash
-sudo apt install ./local-transcriptor_0.1.3_amd64.deb
+sudo apt install ./local-transcriptor_0.2.0_amd64.deb
 ```
 
 The package installs the app in `/opt/local-transcriptor`. It then creates the app's
@@ -87,6 +87,32 @@ git clone https://github.com/lordlouis/local-transcriptor && cd local-transcript
 
 To uninstall, run `sudo apt remove local-transcriptor` or `./uninstall.sh [--purge]`.
 
+### Option C: Windows and macOS (experimental)
+
+Download from [Releases](https://github.com/lordlouis/local-transcriptor/releases):
+
+- **Windows 10/11 x64**: `LocalTranscriptor-<version>-windows-x64.zip`. Unzip it anywhere and run
+  `LocalTranscriptor.exe`. `local-transcriptor.exe` in the same folder runs `doctor`, `setup`, etc.
+- **macOS 12+ on Apple Silicon**: `LocalTranscriptor-<version>-macos-arm64.dmg`. Drag the app to
+  Applications.
+
+The builds are not signed. Windows SmartScreen shows "Windows protected your PC": click *More info → Run
+anyway*. macOS says the app "cannot be opened": right-click it, choose *Open*, and confirm (or run
+`xattr -dr com.apple.quarantine "/Applications/Local Transcriptor.app"`).
+
+| | Windows | macOS |
+|---|---|---|
+| Whisper | NPU (Core Ultra, current Intel driver) → GPU → CPU | CPU (OpenVINO on Apple Silicon); prefer *Small* or *Medium* |
+| System audio for meetings | WASAPI loopback of the default output | needs a virtual device such as [BlackHole](https://existential.audio/blackhole/) receiving the meeting audio (Multi-Output Device); without it, only the mic is recorded |
+| Typing the dictation, global shortcuts | built in (Ctrl+Alt+D / Ctrl+Alt+R) | built in (Ctrl+Option+D / R); grant *Accessibility* in System Settings → Privacy & Security |
+| Microphone mute detection | dead signal only | dead signal only; macOS asks for microphone access |
+| Speaker identification | not included (needs torch: install from source) | same |
+
+CI builds each binary on GitHub's Windows and macOS runners and checks it there (unit tests, a selftest of
+the bundled app that transcribes speech synthesized by the OS, and a GUI launch). Real microphones, system
+audio, global shortcuts and typing are not available on those runners, so they are untested on real
+hardware: please report what works.
+
 ### System requirements
 
 | Needed for | Package |
@@ -113,6 +139,7 @@ local-transcriptor models                # Whisper model catalog
 local-transcriptor mic-watch             # test microphone-off detection
 local-transcriptor unintegrate           # remove shortcuts and autostart
 local-transcriptor-ctl dictate|meeting|meeting-sysonly|summary|show|quit
+local-transcriptor selftest [--wav F --expect W…]   # end-to-end check of a build (CI)
 ```
 
 ## Configuration
@@ -184,9 +211,11 @@ localtranscriptor/
   llm/              backends (Goose, Ollama, OpenAI-compatible, CLI), clients, prompts
   models.py         model catalog and Hugging Face downloads
   doctor.py         dependency diagnostics
-  desktop.py        GNOME shortcuts and autostart
+  platforms.py      OS differences (paths, default shortcuts)
+  desktop.py        autostart and shortcuts (GNOME, Windows registry, macOS LaunchAgent)
+  hotkeys.py        in-app global shortcuts on Windows/macOS (pynput)
   ui/               window, LLM picker, preferences, wizard, tray, icons
-packaging/          build-deb.sh and package scripts
+packaging/          build-deb.sh, package scripts, pyinstaller/ (Windows and macOS builds)
 ```
 
 MIT license. Includes `silero_vad.onnx` (MIT, Silero Team).

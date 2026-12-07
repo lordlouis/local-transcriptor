@@ -11,7 +11,9 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-GOOSE_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "goose"
+from ..platforms import goose_config_dir
+
+GOOSE_DIR = goose_config_dir()
 
 # Goose built-in providers (models are typed by hand when they cannot be listed).
 GOOSE_BUILTIN = ["openai", "anthropic", "google", "ollama", "openrouter", "groq", "azure_openai", "databricks"]

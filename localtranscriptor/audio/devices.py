@@ -1,4 +1,6 @@
-"""PipeWire/PulseAudio devices and microphone state monitoring.
+"""Audio devices and microphone state monitoring.
+
+Linux: PipeWire/PulseAudio through pactl. Windows/macOS: the soundcard library.
 
 The microphone can be "off" in three different ways, and all three are detected:
   1. Muted in software (keyboard mute key, GNOME quick settings, pavucontrol):
@@ -20,6 +22,13 @@ from typing import Callable
 
 from .. import APP_ID
 from ..i18n import tr as _
+from ..platforms import IS_LINUX, IS_MAC, IS_WINDOWS
+
+# Windows/macOS device ids handed to AudioCapture: a microphone name, or
+# "loopback:<speaker name>" for what a Windows output device is playing.
+LOOPBACK = "loopback:"
+# macOS has no system-audio loopback: route the meeting through one of these virtual devices.
+MAC_LOOPBACK_DEVICES = ("BlackHole", "Loopback Audio", "Soundflower")
 
 
 def _pactl(*args: str, timeout: float = 3.0) -> str:
@@ -28,25 +37,62 @@ def _pactl(*args: str, timeout: float = 3.0) -> str:
     ).stdout.strip()
 
 
+def _sc():
+    import soundcard
+
+    return soundcard
+
+
 def default_source() -> str:
-    return _pactl("get-default-source")
+    if IS_LINUX:
+        return _pactl("get-default-source")
+    try:
+        return _sc().default_microphone().name
+    except Exception:  # noqa: BLE001 - no input device
+        return ""
 
 
 def default_sink() -> str:
-    return _pactl("get-default-sink")
+    if IS_LINUX:
+        return _pactl("get-default-sink")
+    try:
+        return _sc().default_speaker().name
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def resolve_mic(name: str = "") -> str:
     return name or default_source()
 
 
+def mac_loopback_device() -> str:
+    """Name of a virtual device (BlackHole…) that carries the system audio on macOS, or ""."""
+    try:
+        for m in _sc().all_microphones():
+            if any(k.lower() in m.name.lower() for k in MAC_LOOPBACK_DEVICES):
+                return m.name
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
 def resolve_monitor(sink: str = "") -> str:
+    """Device that carries the system audio, or "" when this machine cannot capture it."""
+    if IS_WINDOWS:
+        return LOOPBACK + (sink or default_sink())
+    if IS_MAC:
+        return sink or mac_loopback_device()
     sink = sink or default_sink()
     return sink if sink.endswith(".monitor") else f"{sink}.monitor"
 
 
 def list_sources() -> list[tuple[str, str]]:
     """[(name, description)] of real input sources (monitors excluded)."""
+    if not IS_LINUX:
+        try:
+            return [(m.name, m.name) for m in _sc().all_microphones()]
+        except Exception:  # noqa: BLE001
+            return []
     out = _pactl("list", "sources")
     result, name = [], None
     for line in out.splitlines():
@@ -85,6 +131,11 @@ class MicState:
 
 
 def query_mic_state(source: str = "") -> MicState:
+    if not IS_LINUX:
+        # No portable mute API: only "is there a microphone"; the capture watchdog
+        # still detects a dead signal (mute key/switch that zeroes the samples).
+        name = source or default_source()
+        return MicState(source=name, available=bool(name))
     src = source or "@DEFAULT_SOURCE@"
     try:
         name = source or default_source()
@@ -125,7 +176,7 @@ class MicMonitor:
 
     def start(self) -> None:
         self.refresh()
-        if shutil.which("pactl"):
+        if IS_LINUX and shutil.which("pactl"):
             t = threading.Thread(target=self._subscribe_loop, name="mic-subscribe", daemon=True)
             t.start()
             self._threads.append(t)

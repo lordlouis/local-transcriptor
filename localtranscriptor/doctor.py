@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from .config import AppConfig
 from .i18n import tr as _
+from .platforms import IS_LINUX, IS_MAC, IS_WINDOWS
 
 OK, WARN, FAIL = "ok", "warn", "fail"
 
@@ -59,7 +60,14 @@ def run_checks(cfg: AppConfig | None = None) -> list[Check]:
                    f"{pip} openvino-genai"))
     c.append(Check(acc, _("Devices"), OK if hw.ov_devices else WARN, ", ".join(hw.ov_devices) or _("none")))
     accel = "/dev/accel/accel0"
-    if os.path.exists(accel):
+    if IS_MAC:
+        pass  # Apple Silicon: OpenVINO runs Whisper on the CPU
+    elif IS_WINDOWS:
+        c.append(Check(acc, "Intel NPU", OK if hw.has_npu else WARN,
+                       _("available") if hw.has_npu else _("not detected; Whisper will use GPU or CPU"),
+                       "" if hw.has_npu else _("If your CPU is a Core Ultra, update the Intel NPU driver: {url}",
+                                               url="https://www.intel.com/content/www/us/en/download/794734/")))
+    elif os.path.exists(accel):
         rw = os.access(accel, os.R_OK | os.W_OK)
         c.append(Check(acc, "Intel NPU", OK if (rw and hw.has_npu) else WARN,
                        _("available") if hw.has_npu else (_("no permission") if not rw else _("OpenVINO cannot see it")),
@@ -85,6 +93,30 @@ def run_checks(cfg: AppConfig | None = None) -> list[Check]:
                    "speechbrain + torch (CPU)" if diar else _("optional; disabled"),
                    "local-transcriptor setup --diarization"))
 
+    if IS_LINUX:
+        _linux_audio_desktop(c)
+    else:
+        _audio_desktop_win_mac(c, cfg)
+
+    # --- LLM
+    from .llm.backends import backend_label, detect as detect_llm, resolve_backend
+
+    statuses = detect_llm(cfg.llm)
+    chosen = resolve_backend(cfg.llm, statuses)
+    any_ok = any(s.available for s in statuses.values())
+    for bid, st in statuses.items():
+        mark = "  ← " + _("in use") if bid == chosen else ""
+        c.append(Check("LLM", backend_label(bid), OK if st.available else (WARN if not any_ok else OK),
+                       st.detail + mark,
+                       "" if st.available or any_ok else
+                       _("Install Goose ({goose}) or Ollama ({ollama})",
+                         goose="https://block.github.io/goose", ollama="https://ollama.com")))
+    if not any_ok:
+        c[-1].status = WARN
+    return c
+
+
+def _linux_audio_desktop(c: list[Check]) -> None:
     # --- Audio
     aud = "Audio"
     for cmd, pkg in (("pactl", "pulseaudio-utils"), ("parec", "pulseaudio-utils")):
@@ -124,22 +156,37 @@ def run_checks(cfg: AppConfig | None = None) -> list[Check]:
                        _apt("gnome-shell-extension-appindicator") +
                        " && gnome-extensions enable ubuntu-appindicators@ubuntu.com"))
 
-    # --- LLM
-    from .llm.backends import backend_label, detect as detect_llm, resolve_backend
 
-    statuses = detect_llm(cfg.llm)
-    chosen = resolve_backend(cfg.llm, statuses)
-    any_ok = any(s.available for s in statuses.values())
-    for bid, st in statuses.items():
-        mark = "  ← " + _("in use") if bid == chosen else ""
-        c.append(Check("LLM", backend_label(bid), OK if st.available else (WARN if not any_ok else OK),
-                       st.detail + mark,
-                       "" if st.available or any_ok else
-                       _("Install Goose ({goose}) or Ollama ({ollama})",
-                         goose="https://block.github.io/goose", ollama="https://ollama.com")))
-    if not any_ok:
-        c[-1].status = WARN
-    return c
+def _audio_desktop_win_mac(c: list[Check], cfg: AppConfig) -> None:
+    from .audio import devices
+    from .output import mac_accessibility_trusted
+
+    pip = f"{sys.executable} -m pip install"
+    aud = "Audio"
+    if not _mod("soundcard"):
+        c.append(Check(aud, "soundcard", FAIL, _("needed to record audio"), f"{pip} soundcard"))
+    else:
+        mic = devices.resolve_mic(cfg.audio.mic_source)
+        c.append(Check(aud, _("Microphone"), OK if mic else WARN, mic or _("none found"),
+                       _("Connect a microphone or allow access in the system privacy settings")))
+        system = devices.resolve_monitor(cfg.audio.system_sink)
+        if IS_WINDOWS:
+            c.append(Check(aud, _("System audio (WASAPI loopback)"), OK if system.split(":", 1)[1] else WARN,
+                           system.split(":", 1)[1] or _("no output device")))
+        else:
+            c.append(Check(aud, _("System audio"), OK if system else WARN,
+                           system or _("macOS cannot record other apps by itself; meetings record the mic only"),
+                           "" if system else _("Install BlackHole ({url}) and send the meeting audio to it "
+                                               "with a Multi-Output Device", url="https://existential.audio/blackhole/")))
+
+    dsk = _("Desktop")
+    c.append(Check(dsk, _("Type text and global shortcuts (pynput)"), OK if _mod("pynput") else WARN,
+                   "" if _mod("pynput") else _("dictation will only be copied to the clipboard"), f"{pip} pynput"))
+    if IS_MAC:
+        trusted = mac_accessibility_trusted()
+        c.append(Check(dsk, _("Accessibility permission"), OK if trusted else WARN,
+                       "" if trusted else _("needed to type the dictation and to use global shortcuts"),
+                       _("System Settings → Privacy & Security → Accessibility → enable {app}", app="Local Transcriptor")))
 
 
 def missing_python_packages(checks: list[Check]) -> list[str]:

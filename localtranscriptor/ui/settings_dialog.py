@@ -12,6 +12,7 @@ from ..config import AppConfig
 from ..hardware import detect
 from ..i18n import LANGUAGES, tr as _
 from ..llm.prompts import default_prompt, prompt_file, raw_prompt, save_prompt
+from ..platforms import IS_LINUX, IS_MAC
 from .setup_dialog import gnome_to_qt, qt_to_gnome
 
 
@@ -128,10 +129,12 @@ class SettingsDialog(QDialog):
         self.output.setCurrentIndex(self.output.findData(cfg.dictation.output))
         self.layout_kb = QLineEdit(cfg.dictation.xkb_layout)
         self.layout_kb.setPlaceholderText(_("automatic (from GNOME)"))
+        self.layout_kb.setVisible(IS_LINUX)  # only dotool needs it
         self.out_dir = QLineEdit(cfg.output_dir)
         self.out_dir.setPlaceholderText(str(cfg.output_path))
         f.addRow(_("Dictation output"), self.output)
-        f.addRow(_("Keyboard layout (dotool)"), self.layout_kb)
+        if IS_LINUX:
+            f.addRow(_("Keyboard layout (dotool)"), self.layout_kb)
         f.addRow(_("Transcripts folder"), _path_row(self.out_dir))
         tabs.addTab(out, _("Dictation and files"))
 
@@ -168,7 +171,7 @@ class SettingsDialog(QDialog):
         self.autostart.setChecked(desktop.autostart_enabled())
         self.hidden = QCheckBox(_("Start hidden in the tray"))
         self.hidden.setChecked(cfg.start_hidden)
-        self.gnome = desktop.gnome_available()
+        self.gnome = desktop.shortcuts_available()  # GNOME on Linux; always on Windows/macOS
         self.key_dict = QKeySequenceEdit(gnome_to_qt(desktop.get_shortcut("dictate") if self.gnome else ""))
         self.key_meet = QKeySequenceEdit(gnome_to_qt(desktop.get_shortcut("meeting") if self.gnome else ""))
         self._keys0 = (self.key_dict.keySequence().toString(), self.key_meet.keySequence().toString())
@@ -180,9 +183,17 @@ class SettingsDialog(QDialog):
         f.addRow(self.hidden)
         f.addRow(_("Dictation shortcut"), self.key_dict)
         f.addRow(_("Meeting shortcut"), self.key_meet)
-        f.addRow(QLabel(_("Shortcuts are registered in GNOME (Settings → Keyboard). Empty = no shortcut.")
-                        if self.gnome else
-                        _("GNOME not available: bind «local-transcriptor-ctl dictate» in your desktop.")))
+        if not IS_LINUX:
+            note = _("{app} listens for these shortcuts while it runs. Empty = no shortcut.", app=APP_NAME)
+            if IS_MAC:
+                note += " " + _("macOS asks for the Accessibility permission the first time.")
+        elif self.gnome:
+            note = _("Shortcuts are registered in GNOME (Settings → Keyboard). Empty = no shortcut.")
+        else:
+            note = _("GNOME not available: bind «local-transcriptor-ctl dictate» in your desktop.")
+        lbl = QLabel(note)
+        lbl.setWordWrap(True)
+        f.addRow(lbl)
         tabs.addTab(sysw, _("System"))
 
         # --- Prompt (per content language)
