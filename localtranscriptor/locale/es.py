@@ -151,14 +151,14 @@ ES.update({
     "repoint the dictar_global.sh shortcut": "reapunta el atajo de dictar_global.sh",
     "start with the session": "iniciar con la sesión",
     "do not download the Whisper model": "no descargar el modelo Whisper",
-    "LLM backend for summaries (default: detect)": "sistema LLM para las minutas (por defecto: detectar)",
+    "LLM backend for summaries (default: detect)": "sistema LLM para los resúmenes (por defecto: detectar)",
     "provider within the backend": "proveedor dentro del sistema",
     "model name": "nombre del modelo",
     "interface language": "idioma de la interfaz",
     "Shortcuts and autostart removed.": "Atajos y autoarranque eliminados.",
     "Unknown model: {model}. See: local-transcriptor models": "Modelo desconocido: {model}. Usa: local-transcriptor models",
     "No valid OpenVINO Whisper model in {path}": "No hay un modelo OpenVINO Whisper válido en {path}",
-    "LLM for summaries": "LLM para las minutas",
+    "LLM for summaries": "LLM para los resúmenes",
     "Downloading {repo} (~{size} MB) to {path}": "Descargando {repo} (~{size} MB) en {path}",
     "done": "listo",
     "(not downloaded)": "(sin descargar)",
@@ -184,7 +184,7 @@ ES.update({
 ES.update({
     "A recording is in progress. Stop it and quit?": "Hay una grabación en curso. ¿Detenerla y salir?",
     "Dictation {how}": "Dictado {how}",
-    "Summary ready": "Minuta lista",
+    "Summary ready": "Resumen listo",
     "LLM error": "Error del LLM",
     "Speech engine": "Motor de voz",
     "ready": "listo",
@@ -194,7 +194,7 @@ ES.update({
     "Open window": "Abrir ventana",
     "Dictate": "Dictar",
     "Transcribe meeting / system": "Transcribir reunión / sistema",
-    "Summarize the last meeting": "Generar minuta de la última reunión",
+    "Summarize the last meeting": "Resumir la última reunión",
     "Microphone: checking…": "Micrófono: comprobando…",
     "Preferences…": "Preferencias…",
     "Quit": "Salir",
@@ -226,10 +226,10 @@ ES.update({
     "Live transcript": "Transcripción en vivo",
     "Clear": "Limpiar",
     "Copy": "Copiar",
-    "Generate summary": "Generar minuta",
+    "Generate summary": "Generar resumen",
     "Cancel": "Cancelar",
     "Open file": "Abrir archivo",
-    "The summary will appear here while it is generated…": "La minuta aparecerá aquí mientras se genera…",
+    "The summary will appear here while it is generated…": "El resumen aparecerá aquí mientras se genera…",
     "Accelerators: {devices}": "Aceleradores: {devices}",
     "&File": "&Archivo",
     "Open transcript to summarize…": "Abrir transcripción para resumir…",
@@ -244,7 +244,7 @@ ES.update({
     "Processing…": "Procesando…",
     "Transcript · {file}": "Transcripción · {file}",
     "Generating with {llm}…": "Generando con {llm}…",
-    "Summary saved to {path}": "Minuta guardada en {path}",
+    "Summary saved to {path}": "Resumen guardado en {path}",
     "Open transcript": "Abrir transcripción",
     "Transcripts (*.md *.txt)": "Transcripciones (*.md *.txt)",
     "The file has no lines formatted as [hh:mm:ss] [Speaker] text":
@@ -293,8 +293,6 @@ ES.update({
         "Usar API keys de ~/.config/goose/secrets.yaml para llamadas directas",
     "Ollama URL": "URL de Ollama",
     "Custom CLI command": "Comando CLI personalizado",
-    "The prompt is sent on stdin; {model} is replaced by the chosen model.":
-        "El prompt se envía por stdin; {model} se reemplaza por el modelo elegido.",
     "Temperature (APIs)": "Temperatura (APIs)",
     "More OpenAI-compatible providers: \"llm.extra_providers\" in config.json.":
         "Más proveedores compatibles con OpenAI: \"llm.extra_providers\" en config.json.",
@@ -308,11 +306,7 @@ ES.update({
         "Los atajos se registran en GNOME (Configuración → Teclado). Vacío = sin atajo.",
     "GNOME not available: bind «local-transcriptor-ctl dictate» in your desktop.":
         "GNOME no disponible: asigna «local-transcriptor-ctl dictate» en tu escritorio.",
-    "Summary prompt for transcripts in": "Prompt de minuta para transcripciones en",
     "Restore default template": "Restaurar plantilla de fábrica",
-    "Summary prompt": "Prompt de minuta",
-    "Use {{transcript}} where the transcript goes. Saved to {path}":
-        "Usa {{transcript}} donde va la transcripción. Se guarda en {path}",
     "The interface language changes after restarting {app}.": "El idioma de la interfaz cambia al reiniciar {app}.",
     "Component": "Componente",
     "Detail / fix": "Detalle / solución",
@@ -331,7 +325,7 @@ ES.update({
     "Download": "Descargar",
     "Cancel download": "Cancelar descarga",
     "Use existing folder…": "Usar carpeta existente…",
-    "LLM for summaries (detected on this machine)": "LLM para las minutas (detectado en este equipo)",
+    "LLM for summaries (detected on this machine)": "LLM para los resúmenes (detectado en este equipo)",
     "Start {app} with the session (hidden in the tray)": "Iniciar {app} con la sesión (oculto en la bandeja)",
     "Reuse your current dictar_global.sh shortcut ({key}) for {app}":
         "Reutilizar tu atajo actual de dictar_global.sh ({key}) para {app}",
@@ -348,8 +342,8 @@ ES.update({
 
 # LLM: empty answers, reasoning models
 ES.update({
-    "Summary cancelled": "Minuta cancelada",
-    "Summary failed: {error}": "Falló la minuta: {error}",
+    "Summary cancelled": "Resumen cancelado",
+    "Summary failed: {error}": "Falló el resumen: {error}",
     "{model} hit its token limit before writing an answer.":
         "{model} llegó a su límite de tokens antes de escribir la respuesta.",
     "{model} is reasoning… {seconds} s": "{model} está razonando… {seconds} s",
@@ -404,4 +398,86 @@ ES.update({
     "none found": "no se encontró ninguno",
     "{app} listens for these shortcuts while it runs. Empty = no shortcut.":
         "{app} escucha estos atajos mientras está abierta. Vacío = sin atajo.",
+    '&Help':
+        '&Ayuda',
+    '(asks for your password once)':
+        '(pide tu contraseña una sola vez)',
+    '(default)':
+        '(predeterminado)',
+    'About {app}':
+        'Acerca de {app}',
+    'About {app}…':
+        'Acerca de {app}…',
+    'Asking for the administrator password…':
+        'Pidiendo la contraseña de administrador…',
+    'Can be fixed automatically: {items}':
+        'Se puede arreglar automáticamente: {items}',
+    'Copy details':
+        'Copiar detalles',
+    'Data and models':
+        'Datos y modelos',
+    'Delete':
+        'Borrar',
+    'Delete the prompt «{name}»?':
+        '¿Borrar el prompt «{name}»?',
+    'Details for bug reports:':
+        'Detalles para reportar errores:',
+    'Done.':
+        'Listo.',
+    'Fix everything':
+        'Arreglar todo',
+    'Fixing…':
+        'Arreglando…',
+    'License: {license}':
+        'Licencia: {license}',
+    'Local dictation and meeting transcription with Whisper on your NPU, GPU or CPU, and summaries with the LLM you choose. Your audio never leaves this computer.':
+        'Dictado y transcripción de reuniones locales con Whisper en tu NPU, GPU o CPU, y resúmenes con el LLM que elijas. Tu audio nunca sale de esta computadora.',
+    'Log out and back in to finish (tray icon).':
+        'Cierra sesión y vuelve a entrar para terminar (icono de bandeja).',
+    'Meeting minutes':
+        'Minuta de reunión',
+    'Name':
+        'Nombre',
+    'Name (for example: Action items, Interview notes)':
+        'Nombre (por ejemplo: Pendientes, Notas de entrevista)',
+    'New prompt':
+        'Nuevo prompt',
+    'New…':
+        'Nuevo…',
+    'Prompt':
+        'Prompt',
+    'Prompts':
+        'Prompts',
+    'Releases and updates':
+        'Versiones y actualizaciones',
+    'Rename prompt':
+        'Renombrar prompt',
+    'Rename…':
+        'Renombrar…',
+    'Report a problem':
+        'Reportar un problema',
+    'Settings':
+        'Configuración',
+    'Some fixes failed.':
+        'Algunos arreglos fallaron.',
+    'Source code':
+        'Código fuente',
+    'The administrator step failed: {error}':
+        'Falló el paso de administrador: {error}',
+    'The prompt is sent on stdin, or replaces {prompt} if the command has it; {model} is replaced by the chosen model.':
+        'El prompt se envía por stdin, o reemplaza {prompt} si el comando lo tiene; {model} se reemplaza por el modelo elegido.',
+    'The transcript is too long for {cmd}, which takes the prompt as an argument. Use a CLI that reads it from stdin (Claude Code, Gemini CLI, Codex…).':
+        'La transcripción es demasiado larga para {cmd}, que recibe el prompt como argumento. Usa un CLI que lo lea por stdin (Claude Code, Gemini CLI, Codex…).',
+    'Use {{transcript}} where the transcript goes (otherwise it is added at the end). Saved to {path}':
+        'Usa {{transcript}} donde va la transcripción (si no, se agrega al final). Se guarda en {path}',
+    'Version for transcripts in':
+        'Versión para transcripciones en',
+    'Version {version}':
+        'Versión {version}',
+    'What the LLM does with the transcript. Edit or add prompts in Preferences → Prompts.':
+        'Qué hace el LLM con la transcripción. Edita o agrega prompts en Preferencias → Prompts.',
+    'cancelled':
+        'cancelado',
+    '{cmd} is a .cmd script: the prompt cannot be passed safely as an argument on Windows.':
+        '{cmd} es un script .cmd: en Windows el prompt no se puede pasar como argumento de forma segura.',
 })

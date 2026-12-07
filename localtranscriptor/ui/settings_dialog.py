@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
-    QKeySequenceEdit, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
+    QInputDialog, QKeySequenceEdit, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
+    QTabWidget, QVBoxLayout, QWidget,
 )
 
 from .. import APP_NAME, desktop, models
@@ -11,7 +12,7 @@ from ..audio import devices
 from ..config import AppConfig
 from ..hardware import detect
 from ..i18n import LANGUAGES, tr as _
-from ..llm.prompts import default_prompt, prompt_file, raw_prompt, save_prompt
+from ..llm import prompts as P
 from ..platforms import IS_LINUX, IS_MAC
 from .setup_dialog import gnome_to_qt, qt_to_gnome
 
@@ -153,7 +154,8 @@ class SettingsDialog(QDialog):
         f.addRow(_("Ollama URL"), self.ollama_url)
         f.addRow(self.scan)
         f.addRow(_("Custom CLI command"), self.command)
-        f.addRow(QLabel(_("The prompt is sent on stdin; {model} is replaced by the chosen model.")))
+        f.addRow(QLabel(_("The prompt is sent on stdin, or replaces {prompt} if the command has it; {model} is replaced by "
+                                 "the chosen model.")))
         f.addRow(_("Temperature (APIs)"), self.temperature)
         f.addRow(self.secrets)
         f.addRow(QLabel(_("More OpenAI-compatible providers: \"llm.extra_providers\" in config.json.")))
@@ -196,31 +198,48 @@ class SettingsDialog(QDialog):
         f.addRow(lbl)
         tabs.addTab(sysw, _("System"))
 
-        # --- Prompt (per content language)
+        # --- LLM prompts: the built-in minutes (per content language) and the user's own
         pw = QWidget()
         pl = QVBoxLayout(pw)
-        top = QHBoxLayout()
+        row = QHBoxLayout()
+        self.prompt_sel = QComboBox()
+        self.prompt_sel.setMinimumWidth(240)
+        b_new, b_ren, b_del = QPushButton(_("New…")), QPushButton(_("Rename…")), QPushButton(_("Delete"))
+        row.addWidget(QLabel(_("Prompt")))
+        row.addWidget(self.prompt_sel, 1)
+        for b in (b_new, b_ren, b_del):
+            row.addWidget(b)
+        pl.addLayout(row)
+        lrow = QHBoxLayout()
         self.prompt_lang = QComboBox()
         for code, name in LANGUAGES.items():
             self.prompt_lang.addItem(name, code)
         self.prompt_lang.setCurrentIndex(max(0, self.prompt_lang.findData(cfg.content_language)))
-        top.addWidget(QLabel(_("Summary prompt for transcripts in")))
-        top.addWidget(self.prompt_lang)
-        top.addStretch(1)
-        pl.addLayout(top)
+        self.lbl_plang = QLabel(_("Version for transcripts in"))
+        lrow.addWidget(self.lbl_plang)
+        lrow.addWidget(self.prompt_lang)
+        lrow.addStretch(1)
+        pl.addLayout(lrow)
         self.prompt_info = QLabel()
         self.prompt_info.setWordWrap(True)
         pl.addWidget(self.prompt_info)
         self.prompt = QPlainTextEdit()
         pl.addWidget(self.prompt, 1)
-        reset = QPushButton(_("Restore default template"))
-        reset.clicked.connect(lambda: self.prompt.setPlainText(default_prompt("summary", self._plang)))
-        pl.addWidget(reset)
-        tabs.addTab(pw, _("Summary prompt"))
-        self._prompts: dict[str, str] = {}
+        self.btn_reset = QPushButton(_("Restore default template"))
+        self.btn_reset.clicked.connect(lambda: self.prompt.setPlainText(P.default_prompt(P.BUILTIN, self._plang)))
+        pl.addWidget(self.btn_reset)
+        tabs.addTab(pw, _("Prompts"))
+        self._b_ren, self._b_del = b_ren, b_del
+        self._builtin: dict[str, str] = {}  # edited built-in text per language
+        self._custom = P.load_custom()
         self._plang = self.prompt_lang.currentData()
-        self._load_prompt()
+        self._pcur = ""
+        self._fill_prompts(cfg.llm.prompt)
+        self.prompt_sel.currentIndexChanged.connect(self._switch_prompt)
         self.prompt_lang.currentIndexChanged.connect(self._switch_prompt)
+        b_new.clicked.connect(self._new_prompt)
+        b_ren.clicked.connect(self._rename_prompt)
+        b_del.clicked.connect(self._delete_prompt)
 
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
@@ -229,16 +248,77 @@ class SettingsDialog(QDialog):
         lay.addWidget(tabs)
         lay.addWidget(bb)
 
-    def _load_prompt(self) -> None:
-        lang = self._plang
-        self.prompt.setPlainText(self._prompts.get(lang, raw_prompt("summary", lang)))
-        self.prompt_info.setText(_("Use {{transcript}} where the transcript goes. Saved to {path}",
-                                   path=prompt_file("summary", lang)))
+    # ---------------------------------------------------------- prompts
+    def _fill_prompts(self, select: str) -> None:
+        self.prompt_sel.blockSignals(True)
+        self.prompt_sel.clear()
+        self.prompt_sel.addItem(P.builtin_name() + "  " + _("(default)"), P.BUILTIN)
+        for d in self._custom:
+            self.prompt_sel.addItem(d["name"], d["id"])
+        self.prompt_sel.setCurrentIndex(max(0, self.prompt_sel.findData(select)))
+        self.prompt_sel.blockSignals(False)
+        self._pcur = ""
+        self._show_prompt()
+
+    def _stash_prompt(self) -> None:
+        text = self.prompt.toPlainText()
+        if self._pcur == P.BUILTIN:
+            self._builtin[self._plang] = text
+        elif self._pcur:
+            for d in self._custom:
+                if d["id"] == self._pcur:
+                    d["text"] = text
+
+    def _show_prompt(self) -> None:
+        pid = self.prompt_sel.currentData() or P.BUILTIN
+        builtin = pid == P.BUILTIN
+        self._pcur, self._plang = pid, self.prompt_lang.currentData()
+        for w in (self.lbl_plang, self.prompt_lang, self.btn_reset):
+            w.setVisible(builtin)
+        self._b_ren.setEnabled(not builtin)
+        self._b_del.setEnabled(not builtin)
+        if builtin:
+            self.prompt.setPlainText(self._builtin.get(self._plang, P.raw_prompt(P.BUILTIN, self._plang)))
+            path = P.prompt_file(P.BUILTIN, self._plang)
+        else:
+            self.prompt.setPlainText(next(d["text"] for d in self._custom if d["id"] == pid))
+            path = P.PROMPTS_DIR / "custom.json"
+        self.prompt_info.setText(_("Use {{transcript}} where the transcript goes (otherwise it is added at the end). "
+                                   "Saved to {path}", path=path))
 
     def _switch_prompt(self) -> None:
-        self._prompts[self._plang] = self.prompt.toPlainText()
-        self._plang = self.prompt_lang.currentData()
-        self._load_prompt()
+        self._stash_prompt()
+        self._show_prompt()
+
+    def _new_prompt(self) -> None:
+        name, ok = QInputDialog.getText(self, _("New prompt"), _("Name (for example: Action items, Interview notes)"))
+        if not ok or not name.strip():
+            return
+        self._stash_prompt()
+        text = P.NEW_PROMPT_ES if self.cfg.content_language == "es" else P.NEW_PROMPT_EN
+        d = {"id": P.new_prompt_id(), "name": name.strip(), "text": text}
+        self._custom.append(d)
+        self._fill_prompts(d["id"])
+
+    def _rename_prompt(self) -> None:
+        d = next((d for d in self._custom if d["id"] == self.prompt_sel.currentData()), None)
+        if not d:
+            return
+        name, ok = QInputDialog.getText(self, _("Rename prompt"), _("Name"), text=d["name"])
+        if ok and name.strip():
+            self._stash_prompt()
+            d["name"] = name.strip()
+            self._fill_prompts(d["id"])
+
+    def _delete_prompt(self) -> None:
+        pid = self.prompt_sel.currentData()
+        d = next((d for d in self._custom if d["id"] == pid), None)
+        if not d or QMessageBox.question(self, APP_NAME, _("Delete the prompt «{name}»?", name=d["name"])) \
+                != QMessageBox.Yes:
+            return
+        self._custom.remove(d)
+        self._pcur = ""
+        self._fill_prompts(P.BUILTIN)
 
     def apply(self) -> bool:
         """Copy values into the config. Returns True if the STT engine must be reloaded."""
@@ -279,8 +359,11 @@ class SettingsDialog(QDialog):
                                          ("meeting", self.key_meet, self._keys0[1])):
                 if edit.keySequence().toString() != before:
                     desktop.set_shortcut(action, qt_to_gnome(edit.keySequence()))
-        self._prompts[self._plang] = self.prompt.toPlainText()
-        for plang, text in self._prompts.items():
-            save_prompt("summary", plang, text)
+        self._stash_prompt()
+        for plang, text in self._builtin.items():
+            P.save_prompt(P.BUILTIN, plang, text)
+        P.save_custom(self._custom)
+        if c.llm.prompt != P.BUILTIN and not any(d["id"] == c.llm.prompt for d in self._custom):
+            c.llm.prompt = P.BUILTIN
         c.save()
         return old != (c.stt.backend, c.stt.device, c.stt.model_path, c.stt.remote_url, c.stt.model_id, c.models_dir)

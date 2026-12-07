@@ -15,7 +15,7 @@ La interfaz está en inglés y en español.
 |---|---|
 | **Dictado** a cualquier ventana | Atajo global, hablas, atajo otra vez. Las frases se transcriben *mientras* hablas, así que el texto sale casi al instante. Se escribe con `dotool`/`ydotool` o se copia al portapapeles. |
 | **Reunión / audio del sistema** | Captura tu micrófono y la salida de audio (Meet, Teams, Zoom…). Identifica hablantes y guarda `~/Transcripciones/reunion_*.md` en vivo. Sin audífonos, filtra las frases que tu micrófono solo captó de las bocinas. |
-| **Minuta con LLM** | Detecta los LLM instalados y muestra sus proveedores y modelos. La minuta aparece en streaming y reemplaza "Participante N" por nombres reales. El prompt se edita por idioma. |
+| **Minuta con LLM** | Detecta los LLM instalados y muestra sus proveedores y modelos. La minuta aparece en streaming y reemplaza "Participante N" por nombres reales. Además del prompt de minuta incluido (editable por idioma) puedes crear tus propios prompts y elegir uno en la ventana. |
 | **Micrófono apagado** | Detecta mute por software (tecla, GNOME), volumen 0 % e interruptor físico (señal nula). Bloquea el dictado, avisa y cambia el icono. |
 | **Transcripciones anteriores** | *Archivo → Abrir transcripción* (también abre los `.txt` del antiguo `transcribir_sistema.py`). |
 
@@ -41,7 +41,7 @@ La detección corre al iniciar, en el asistente y con `local-transcriptor llm`.
 | **Goose** | `goose` está instalado | proveedores activos en `~/.config/goose/config.yaml` y `custom_providers/`; modelos de la config de cada proveedor o de `/models` |
 | **Ollama** | el servidor responde en `$OLLAMA_HOST` o `127.0.0.1:11434` | `/api/tags` |
 | **API compatible con OpenAI** | está corriendo LM Studio (:1234), llama.cpp (:8080), vLLM (:8000), Jan (:1337), LiteLLM (:4000) o text-generation-webui (:5000); o hay proveedores personalizados de Goose, `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `GROQ_API_KEY` o `llm.extra_providers` | `/v1/models` |
-| **Comando CLI** | está instalado `claude` (Claude Code), `llm` o `aichat`, o configuraste un comando propio | lista incluida o `llm models` |
+| **Comando CLI** | hay un CLI de IA instalado: `claude` (Claude Code), `agy` (Google Antigravity), `gemini` (Gemini CLI), `codex` (OpenAI Codex), `copilot` (GitHub Copilot), `cursor-agent` (Cursor), `qwen` (Qwen Code), `opencode`, `llm` o `aichat`; o configuraste un comando propio (el prompt va por stdin o reemplaza `{prompt}`) | la lista de modelos del propio CLI cuando la tiene (`agy models`, `llm models`…) |
 
 En la ventana principal cambias sistema, proveedor y modelo cuando quieras. Los botones
 ⟳ vuelven a detectar sistemas o a consultar modelos.
@@ -63,7 +63,10 @@ Runtime y Qt) en `/opt/local-transcriptor`, así que necesita internet. Si ese p
 
 La primera vez que abres Local Transcriptor, un asistente:
 
-1. revisa dependencias, NPU/GPU y permisos, y muestra cómo arreglar cada problema,
+1. revisa dependencias, NPU/GPU y permisos. **Arreglar todo** resuelve lo que puede en un solo paso:
+   acceso a la NPU y a la escritura (una regla udev, sin cambiar de grupo ni volver a iniciar sesión),
+   paquetes faltantes, el servicio `ydotool`, la extensión del icono de bandeja y la descarga de Whisper.
+   Pide tu contraseña una sola vez,
 2. descarga el modelo Whisper que elijas (o usa una carpeta que ya tengas),
 3. muestra los LLM detectados para que elijas uno,
 4. ofrece crear los atajos globales y el autoarranque de tu usuario.
@@ -131,7 +134,7 @@ probado en hardware real: reporta lo que funcione.
 | Notificaciones / portapapeles | `libnotify-bin`, `wl-clipboard` |
 | Icono de bandeja en GNOME | `gnome-shell-extension-appindicator` (activada) |
 | Escribir el dictado | [dotool](https://git.sr.ht/~geb/dotool) con acceso a `/dev/uinput` (escribe tildes y ñ con tu distribución; se compila desde el código), o `ydotool` con su servicio activo (solo ASCII: el texto con tildes se copia al portapapeles) |
-| NPU Intel (opcional) | [linux-npu-driver](https://github.com/intel/linux-npu-driver) y tu usuario en el grupo `render` |
+| NPU Intel (opcional) | [linux-npu-driver](https://github.com/intel/linux-npu-driver); el acceso lo da la regla udev del paquete (o *Arreglar todo*) |
 | Un LLM (opcional) | [Goose](https://block.github.io/goose), [Ollama](https://ollama.com), LM Studio, llama.cpp… |
 
 `local-transcriptor doctor` revisa todo esto y dice cómo arreglar lo que falte.
@@ -171,7 +174,7 @@ Todo se edita en *Ajustes → Preferencias* y se guarda en
 | Proveedores OpenAI-compatibles extra | `llm.extra_providers` en el JSON (`name`, `base_url`, `models`, `api_key_env`, `request_params`) |
 | Campos extra por modelo (p. ej. `"reasoning_effort": "low"` para modelos de razonamiento) | se toman de los `request_params` de los proveedores personalizados de Goose, o de `request_params` en `llm.extra_providers` (`"*"` = todos los modelos) |
 | Filtro de eco: descarta frases del micrófono que solo son el sonido de las bocinas | `audio.echo_filter` (`true`) |
-| Prompt de la minuta | `~/.config/local-transcriptor/prompts/summary.<idioma>.md` |
+| Prompts | minuta incluida: `~/.config/local-transcriptor/prompts/summary.<idioma>.md`; los tuyos: `prompts/custom.json` |
 | Atajos y autoarranque | pestaña *Sistema* |
 | Carpeta de transcripciones | `~/Transcripciones` (`~/Transcripts` con la interfaz en inglés) |
 

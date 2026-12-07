@@ -10,7 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .config import AppConfig
 from .i18n import tr as _
@@ -26,6 +26,7 @@ class Check:
     status: str
     detail: str = ""
     fix: str = ""
+    actions: list[str] = field(default_factory=list)  # automatic fixes, see fixes.py
 
 
 def _mod(name: str) -> bool:
@@ -34,6 +35,10 @@ def _mod(name: str) -> bool:
 
 def _apt(*pkgs: str) -> str:
     return "sudo apt install " + " ".join(pkgs)
+
+
+def _apt_actions(*pkgs: str) -> list[str]:
+    return [f"apt:{p}" for p in pkgs] if shutil.which("apt-get") else []
 
 
 def run_checks(cfg: AppConfig | None = None) -> list[Check]:
@@ -72,7 +77,8 @@ def run_checks(cfg: AppConfig | None = None) -> list[Check]:
         c.append(Check(acc, "Intel NPU", OK if (rw and hw.has_npu) else WARN,
                        _("available") if hw.has_npu else (_("no permission") if not rw else _("OpenVINO cannot see it")),
                        _("sudo usermod -aG render $USER  (then log in again)") if not rw else
-                       _("Install the driver: {url}", url="https://github.com/intel/linux-npu-driver/releases")))
+                       _("Install the driver: {url}", url="https://github.com/intel/linux-npu-driver/releases"),
+                       ["udev"] if not rw else []))
     else:
         c.append(Check(acc, "Intel NPU", WARN, _("not detected; Whisper will use GPU or CPU"),
                        _("If your CPU is a Core Ultra, install {url}", url="https://github.com/intel/linux-npu-driver")))
@@ -87,7 +93,8 @@ def run_checks(cfg: AppConfig | None = None) -> list[Check]:
     c.append(Check(mdl, f"Whisper ({cfg.stt.model_id if not cfg.stt.model_path else _('custom path')})",
                    OK if ready else WARN, str(wp),
                    "" if ready else _("local-transcriptor setup  (downloads ~{size} MB)",
-                                      size=info.size_mb if info else "?")))
+                                      size=info.size_mb if info else "?"),
+                   [] if ready or cfg.stt.backend == "remote" else ["whisper"]))
     diar = _mod("speechbrain") and _mod("torch") and _mod("scipy")
     c.append(Check(mdl, _("Speaker identification"), OK if diar else WARN,
                    "speechbrain + torch (CPU)" if diar else _("optional; disabled"),
@@ -120,7 +127,7 @@ def _linux_audio_desktop(c: list[Check]) -> None:
     # --- Audio
     aud = "Audio"
     for cmd, pkg in (("pactl", "pulseaudio-utils"), ("parec", "pulseaudio-utils")):
-        c.append(Check(aud, cmd, OK if shutil.which(cmd) else FAIL, "", _apt(pkg)))
+        c.append(Check(aud, cmd, OK if shutil.which(cmd) else FAIL, "", _apt(pkg), _apt_actions(pkg)))
     if shutil.which("pactl"):
         info_srv = subprocess.run(["pactl", "info"], capture_output=True, text=True,
                                   env=dict(os.environ, LC_ALL="C")).stdout
@@ -130,31 +137,39 @@ def _linux_audio_desktop(c: list[Check]) -> None:
     # --- Desktop
     dsk = _("Desktop")
     tool = None
+    uinput = os.access("/dev/uinput", os.W_OK)
     if shutil.which("dotool"):
-        tool = ("dotool", os.access("/dev/uinput", os.W_OK),
-                _("sudo usermod -aG input $USER  and the dotool udev rule (80-dotool.rules)"))
+        tool = ("dotool", uinput, _("sudo usermod -aG input $USER  and the dotool udev rule (80-dotool.rules)"),
+                ["udev"])
     elif shutil.which("ydotool"):
         sock = os.environ.get("YDOTOOL_SOCKET", f"/run/user/{os.getuid()}/.ydotool_socket")
         tool = ("ydotool", os.path.exists(sock) or os.path.exists("/tmp/.ydotool_socket"),
-                _("systemctl --user enable --now ydotool  (or the ydotoold service)"))
+                _("systemctl --user enable --now ydotool  (or the ydotoold service)"),
+                ([] if uinput else ["udev"]) + ["ydotool"])
     if tool:
         detail = "" if tool[1] else _("no permission / service stopped")
         fix = tool[2]
         if tool[0] == "ydotool" and tool[1]:
             detail = _("text with accents or ñ is copied to the clipboard instead")
             fix = _("to type it, build dotool: {url}", url="https://git.sr.ht/~geb/dotool")
-        c.append(Check(dsk, _("Type text ({tool})", tool=tool[0]), OK if tool[1] else WARN, detail, fix))
+        c.append(Check(dsk, _("Type text ({tool})", tool=tool[0]), OK if tool[1] else WARN, detail, fix,
+                       [] if tool[1] else tool[3]))
     else:
         c.append(Check(dsk, _("Type text"), WARN, _("dictation will only be copied to the clipboard"),
-                       _apt("ydotool") + "  ·  " + _("or build dotool: {url}", url="https://git.sr.ht/~geb/dotool")))
-    c.append(Check(dsk, _("Clipboard (wl-copy)"), OK if shutil.which("wl-copy") else WARN, "", _apt("wl-clipboard")))
-    c.append(Check(dsk, _("Notifications"), OK if shutil.which("notify-send") else WARN, "", _apt("libnotify-bin")))
+                       _apt("ydotool") + "  ·  " + _("or build dotool: {url}", url="https://git.sr.ht/~geb/dotool"),
+                       _apt_actions("ydotool") + ["udev", "ydotool"] if shutil.which("apt-get") else []))
+    c.append(Check(dsk, _("Clipboard (wl-copy)"), OK if shutil.which("wl-copy") else WARN, "", _apt("wl-clipboard"),
+                   _apt_actions("wl-clipboard")))
+    c.append(Check(dsk, _("Notifications"), OK if shutil.which("notify-send") else WARN, "", _apt("libnotify-bin"),
+                   _apt_actions("libnotify-bin")))
     if shutil.which("gnome-extensions"):
-        ext = subprocess.run(["gnome-extensions", "list", "--enabled"], capture_output=True, text=True).stdout
-        has = "appindicator" in ext.lower()
+        run = lambda *a: subprocess.run(["gnome-extensions", "list", *a], capture_output=True, text=True).stdout
+        has = "appindicator" in run("--enabled").lower()
+        installed = "appindicator" in run().lower()
         c.append(Check(dsk, _("Tray icon (AppIndicator)"), OK if has else WARN, "",
                        _apt("gnome-shell-extension-appindicator") +
-                       " && gnome-extensions enable ubuntu-appindicators@ubuntu.com"))
+                       " && gnome-extensions enable ubuntu-appindicators@ubuntu.com",
+                       ([] if installed else _apt_actions("gnome-shell-extension-appindicator")) + ["appindicator"]))
 
 
 def _audio_desktop_win_mac(c: list[Check], cfg: AppConfig) -> None:

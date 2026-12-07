@@ -61,13 +61,14 @@ class LLMConfig:
     provider: str = ""  # "" = the backend's default (e.g. the provider configured in Goose)
     model: str = ""
     auto_summary: bool = True
+    prompt: str = "summary"  # id from llm/prompts.py: "summary" (minutes) or one of the user's prompts
     temperature: float = 0.3
     ollama_url: str = ""  # "" = $OLLAMA_HOST or http://127.0.0.1:11434
     # Probe well-known local OpenAI-compatible servers (LM Studio, llama.cpp, vLLM, Jan…).
     scan_local_servers: bool = True
     # Extra OpenAI-compatible providers: [{"name", "base_url", "models", "api_key_env"}]
     extra_providers: list = field(default_factory=list)
-    # Custom CLI for the "command" backend; prompt goes to stdin. {model} is replaced.
+    # Custom CLI for the "command" backend: the prompt goes to stdin, or replaces {prompt}. {model} is replaced.
     command: str = ""
     # Read API keys from ~/.config/goose/secrets.yaml (e.g. MYPROVIDER_API_KEY).
     use_goose_secrets: bool = True

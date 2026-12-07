@@ -179,3 +179,18 @@ def test_auto_backend_order(monkeypatch):
     assert resolve_backend(LLMConfig(), st) == "ollama"
     assert resolve_backend(LLMConfig(backend="command"), st) == "command"
     assert resolve_backend(LLMConfig(), {k: Status(False, "") for k in st}) == ""
+
+
+def test_custom_prompts(tmp_path, monkeypatch):
+    from localtranscriptor.llm import prompts
+
+    monkeypatch.setattr(prompts, "PROMPTS_DIR", tmp_path)
+    assert [p.id for p in prompts.list_prompts()] == ["summary"]
+    pid = prompts.new_prompt_id()
+    prompts.save_custom([{"id": pid, "name": "Action items", "text": "List the tasks."}])
+    assert [p.name for p in prompts.list_prompts()][1:] == ["Action items"]
+    out = prompts.load_prompt(pid, "es").format(transcript="hola")
+    assert out.startswith("List the tasks.") and "hola" in out
+    assert "RENAMES" in prompts.load_prompt("p-deleted", "en")  # deleted prompt -> minutes
+    repl, text = prompts.parse_summary("- task one\n- task two")
+    assert repl == {} and text.startswith("- task one")

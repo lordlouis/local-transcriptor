@@ -7,6 +7,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QToolButton
 
 from ..i18n import tr as _
+from ..llm import prompts as P
 from ..llm.backends import AUTO_ORDER, backend_label, detect as detect_llm, get_backend, resolve_backend
 
 
@@ -39,6 +40,9 @@ class LLMPanel(QGroupBox):
         self.btn_models.setToolTip(_("List the provider's models again"))
         mrow.addWidget(self.cb_model, 1)
         mrow.addWidget(self.btn_models)
+        self.cb_prompt = QComboBox()
+        self.cb_prompt.setToolTip(_("What the LLM does with the transcript. Edit or add prompts in "
+                                    "Preferences → Prompts."))
         self.chk_auto = QCheckBox(_("Summarize automatically when the meeting ends"))
         self.chk_auto.setChecked(cfg.llm.auto_summary)
         self.lbl_info = QLabel()
@@ -47,6 +51,7 @@ class LLMPanel(QGroupBox):
         form.addRow(_("Run with"), brow)
         form.addRow(_("Provider"), self.cb_provider)
         form.addRow(_("Model"), mrow)
+        form.addRow(_("Prompt"), self.cb_prompt)
         form.addRow(self.lbl_info)
         form.addRow(self.chk_auto)
 
@@ -59,8 +64,19 @@ class LLMPanel(QGroupBox):
         self.cb_provider.currentIndexChanged.connect(self._on_provider)
         self.cb_model.currentTextChanged.connect(self.save)
         self.chk_auto.toggled.connect(self.save)
+        self.cb_prompt.currentIndexChanged.connect(self.save)
+        self.reload_prompts()
         self._fill_backends()
         self.detect()
+
+    def reload_prompts(self) -> None:
+        """Fill the prompt list (call again after Preferences changed the prompts)."""
+        self._loading = True
+        self.cb_prompt.clear()
+        for info in P.list_prompts():
+            self.cb_prompt.addItem(info.name, info.id)
+        self.cb_prompt.setCurrentIndex(max(0, self.cb_prompt.findData(self.cfg.llm.prompt)))
+        self._loading = False
 
     # ---------------------------------------------------------- detection (background)
     def detect(self) -> None:
@@ -175,4 +191,5 @@ class LLMPanel(QGroupBox):
         l.provider = self.cb_provider.currentData() or ""
         l.model = self.cb_model.currentText().strip()
         l.auto_summary = self.chk_auto.isChecked()
+        l.prompt = self.cb_prompt.currentData() or P.BUILTIN
         self.cfg.save()

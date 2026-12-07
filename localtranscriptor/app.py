@@ -83,6 +83,7 @@ def run(argv: list[str]) -> int:
             if cfg.ui_language != lang0:
                 QMessageBox.information(win, APP_NAME, _("The interface language changes after restarting {app}.",
                                                         app=APP_NAME))
+            win.llm.reload_prompts()
             if getattr(win, "on_shortcuts_changed", None):
                 win.on_shortcuts_changed()
             ctl.mic.source = cfg.audio.mic_source

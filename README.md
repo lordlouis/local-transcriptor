@@ -15,7 +15,7 @@ The interface is available in English and Spanish.
 |---|---|
 | **Dictation** into any window | Press the global shortcut, speak, press it again. Phrases are transcribed *while* you speak, so the text appears almost instantly. It is typed with `dotool`/`ydotool` or copied to the clipboard. |
 | **Meeting / system audio** | Records your microphone and the audio output (Meet, Teams, Zoom…). It identifies speakers and saves `~/Transcripts/meeting_*.md` live. Without headphones, phrases your mic only picked up from the speakers are filtered out. |
-| **LLM minutes** | Detects which LLMs are installed and lists their providers and models. The summary streams in and replaces "Participant N" with real names. The prompt is editable per language. |
+| **LLM minutes** | Detects which LLMs are installed and lists their providers and models. The summary streams in and replaces "Participant N" with real names. Besides the built-in minutes prompt (editable per language) you can create your own prompts and pick one in the window. |
 | **Microphone off** | Detects software mute (key, GNOME), 0 % volume and hardware switches (dead signal). It blocks dictation, warns you and changes the tray icon. |
 | **Past transcripts** | *File → Open transcript* (also opens the `.txt` files from the old `transcribir_sistema.py`). |
 
@@ -41,7 +41,7 @@ Detection runs at startup, in the setup wizard, and with `local-transcriptor llm
 | **Goose** | `goose` is installed | providers enabled in `~/.config/goose/config.yaml` and `custom_providers/`; models from each provider's config or `/models` |
 | **Ollama** | the server answers on `$OLLAMA_HOST` or `127.0.0.1:11434` | `/api/tags` |
 | **OpenAI-compatible API** | LM Studio (:1234), llama.cpp (:8080), vLLM (:8000), Jan (:1337), LiteLLM (:4000) or text-generation-webui (:5000) is running; or Goose custom providers, `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `GROQ_API_KEY`, or `llm.extra_providers` are configured | `/v1/models` |
-| **CLI command** | `claude` (Claude Code), `llm` or `aichat` is installed, or a custom command is set | built-in list or `llm models` |
+| **CLI command** | an AI CLI is installed: `claude` (Claude Code), `agy` (Google Antigravity), `gemini` (Gemini CLI), `codex` (OpenAI Codex), `copilot` (GitHub Copilot), `cursor-agent` (Cursor), `qwen` (Qwen Code), `opencode`, `llm` or `aichat`; or a custom command is set (the prompt goes on stdin, or replaces `{prompt}`) | the CLI's own model list when it has one (`agy models`, `llm models`…) |
 
 The main window lets you switch backend, provider and model at any time. The ⟳
 buttons detect backends or list models again.
@@ -63,7 +63,9 @@ ONNX Runtime and Qt) into `/opt/local-transcriptor`, so it needs internet. If th
 
 The first time you open Local Transcriptor, a wizard:
 
-1. checks dependencies, NPU/GPU and permissions, and shows how to fix each problem,
+1. checks dependencies, NPU/GPU and permissions. **Fix everything** solves what it can in one step:
+   NPU and typing access (a udev rule, no group change or new login), missing packages, the
+   `ydotool` service, the tray icon extension and the Whisper download. It asks for your password once,
 2. downloads the Whisper model you choose (or uses a folder you already have),
 3. shows the detected LLMs so you can pick one,
 4. offers to create the global shortcuts and autostart for your user.
@@ -130,7 +132,7 @@ hardware: please report what works.
 | Notifications / clipboard | `libnotify-bin`, `wl-clipboard` |
 | Tray icon on GNOME | `gnome-shell-extension-appindicator` (enabled) |
 | Typing the dictation | [dotool](https://git.sr.ht/~geb/dotool) with access to `/dev/uinput` (types accents with your layout; build it from source), or `ydotool` with its service running (plain ASCII only: text with accents goes to the clipboard) |
-| Intel NPU (optional) | [linux-npu-driver](https://github.com/intel/linux-npu-driver), and your user in the `render` group |
+| Intel NPU (optional) | [linux-npu-driver](https://github.com/intel/linux-npu-driver); access comes from the package's udev rule (or *Fix everything*) |
 | An LLM (optional) | [Goose](https://block.github.io/goose), [Ollama](https://ollama.com), LM Studio, llama.cpp… |
 
 `local-transcriptor doctor` checks all of this and tells you how to fix what is missing.
@@ -170,7 +172,7 @@ Everything is editable in *Settings → Preferences* and stored in
 | Extra OpenAI-compatible providers | `llm.extra_providers` in the JSON (`name`, `base_url`, `models`, `api_key_env`, `request_params`) |
 | Per-model request fields (e.g. `"reasoning_effort": "low"` for reasoning models) | taken from Goose custom providers' `request_params`, or `request_params` in `llm.extra_providers` (`"*"` = every model) |
 | Echo filter: drop mic phrases that are only the speakers' sound | `audio.echo_filter` (`true`) |
-| Summary prompt | `~/.config/local-transcriptor/prompts/summary.<lang>.md` |
+| Prompts | built-in minutes: `~/.config/local-transcriptor/prompts/summary.<lang>.md`; your own: `prompts/custom.json` |
 | Shortcuts and autostart | *System* tab |
 | Transcripts folder | `~/Transcripts` (`~/Transcripciones` with a Spanish interface) |
 

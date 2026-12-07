@@ -44,6 +44,7 @@ install -m644 "$ROOT/packaging/requirements/linux-x64.txt" "$STAGE/opt/local-tra
 install -m755 "$ROOT/packaging/bin/local-transcriptor" "$STAGE/usr/bin/local-transcriptor"
 install -m755 "$ROOT/packaging/bin/local-transcriptor-ctl" "$STAGE/usr/bin/local-transcriptor-ctl"
 sed "s|@BIN@/||g" "$ROOT/data/local-transcriptor.desktop" > "$STAGE/usr/share/applications/local-transcriptor.desktop"
+install -Dm644 "$ROOT/packaging/debian/70-local-transcriptor.rules" "$STAGE/usr/lib/udev/rules.d/70-local-transcriptor.rules"
 install -m644 "$ROOT/data/local-transcriptor.svg" "$STAGE/usr/share/icons/hicolor/scalable/apps/local-transcriptor.svg"
 install -m644 "$ROOT/README.md" "$STAGE/usr/share/doc/$PKG/README.md"
 install -m644 "$ROOT/localtranscriptor/data/THIRD_PARTY.txt" "$STAGE/usr/share/doc/$PKG/THIRD_PARTY.txt"

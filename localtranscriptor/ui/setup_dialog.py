@@ -12,10 +12,10 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-    QFileDialog, QMessageBox, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QFileDialog, QMessageBox, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from .. import APP_NAME, desktop, models
+from .. import APP_NAME, desktop, fixes, models
 from ..config import AppConfig
 from ..doctor import FAIL, OK, WARN, run_checks
 from ..stt.engines import RemoteWhisper
@@ -93,21 +93,89 @@ class ChecksTable(QTableWidget):
         self.resizeRowsToContents()
 
 
+class FixAllBar(QWidget):
+    """"Fix everything" button: one password prompt for all system fixes, then the user ones."""
+
+    fixed = Signal(bool, bool)  # all fixes worked, a new login is needed
+    _done = Signal(bool, bool, str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.checks: list = []
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        self.label = QLabel()
+        self.label.setWordWrap(True)
+        self.button = QPushButton(_("Fix everything"))
+        self.button.setDefault(False)
+        self.button.setAutoDefault(False)
+        h.addWidget(self.label, 1)
+        h.addWidget(self.button)
+        self.button.clicked.connect(self._run)
+        self._done.connect(self._on_done)
+
+    def update_checks(self, checks) -> None:
+        self.checks = checks
+        todo = fixes.fixable(checks)
+        system = [c for c in todo if any(a != "whisper" for a in c.actions)]
+        self.setVisible(bool(todo))
+        names = ", ".join(c.name for c in todo)
+        self.label.setText(_("Can be fixed automatically: {items}", items=names) +
+                           ("  " + _("(asks for your password once)") if system else ""))
+
+    def _run(self) -> None:
+        self.button.setEnabled(False)
+        self.label.setText(_("Fixing…"))
+        log: list[str] = []
+
+        def work():
+            ok, relogin = fixes.apply(self.checks, log.append)
+            self._done.emit(ok, relogin, "\n".join(log))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_done(self, ok: bool, relogin: bool, log: str) -> None:
+        self.button.setEnabled(True)
+        msg = _("Done.") if ok else _("Some fixes failed.")
+        if relogin:
+            msg += " " + _("Log out and back in to finish (tray icon).")
+        if log and not ok:
+            msg += "\n" + log
+        self.label.setText(msg)
+        self.fixed.emit(ok, relogin)
+
+
 class DoctorDialog(QDialog):
     def __init__(self, cfg: AppConfig, parent=None):
         super().__init__(parent)
         self.setWindowTitle(_("Diagnostics · {app}", app=APP_NAME))
         self.resize(820, 560)
+        self.cfg = cfg
         self.table = ChecksTable()
+        self.fix = FixAllBar()
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel(_("Dependencies, accelerators and permissions on this machine:")))
         lay.addWidget(self.table)
+        lay.addWidget(self.fix)
         bb = QDialogButtonBox(QDialogButtonBox.Close)
         again = bb.addButton(_("Check again"), QDialogButtonBox.ActionRole)
-        again.clicked.connect(lambda: self.table.fill(run_checks(cfg)))
+        again.clicked.connect(self.refresh)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
-        self.table.fill(run_checks(cfg))
+        self.fix.fixed.connect(lambda *_a: self.refresh(keep_message=True))
+        self.refresh()
+
+    def refresh(self, keep_message: bool = False) -> None:
+        checks = run_checks(self.cfg)
+        self.table.fill(checks)
+        # The Whisper download lives in the setup wizard, not here.
+        for ch in checks:
+            ch.actions = [a for a in ch.actions if a != "whisper"]
+        msg = self.fix.label.text()
+        self.fix.update_checks(checks)
+        if keep_message:
+            self.fix.setVisible(True)
+            self.fix.label.setText(msg)
 
 
 class SetupDialog(QDialog):
@@ -154,8 +222,13 @@ class SetupDialog(QDialog):
         self.table = ChecksTable()
         checks = run_checks(cfg)
         self.table.fill(checks)
+        self.fix = FixAllBar()
+        self.fix.update_checks(checks)
+        self.fix.button.clicked.connect(self._fix_all_download)
+        self.fix.fixed.connect(lambda *_a: self._recheck())
         if first_run:
             lay.addWidget(self.table, 1)
+            lay.addWidget(self.fix)
 
         # --- modelo
         box = QGroupBox(_("Speech model (Whisper OpenVINO)"))
@@ -235,6 +308,20 @@ class SetupDialog(QDialog):
         self._update_model_state()
 
     # ------------------------------------------------------------
+    def _fix_all_download(self) -> None:
+        """"Fix everything" also downloads the chosen speech model if it is missing."""
+        self._apply_model_choice()
+        if not models.whisper_ready(self.cfg) and self.btn_dl.isEnabled() and not self._shared_stt:
+            self._download()
+
+    def _recheck(self) -> None:
+        msg = self.fix.label.text()
+        checks = run_checks(self.cfg)
+        self.table.fill(checks)
+        self.fix.update_checks(checks)
+        self.fix.setVisible(True)
+        self.fix.label.setText(msg)
+
     def _apply_model_choice(self) -> None:
         kind, val = self.cb_model.currentData()
         if kind == "id":
@@ -295,6 +382,7 @@ class SetupDialog(QDialog):
         else:
             self.bar.setVisible(False)
             self._update_model_state()
+            self._recheck()
 
     def _finish(self) -> None:
         self._apply_model_choice()

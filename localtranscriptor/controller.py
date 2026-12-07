@@ -385,7 +385,7 @@ class Controller(QObject):
             self.summary_started.emit(label)
             self._llm.on_thinking = lambda s: self.status.emit(
                 _("{model} is reasoning… {seconds} s", model=label, seconds=int(s)))
-            prompt = load_prompt("summary", tr.lang).format(transcript=tr.text())
+            prompt = load_prompt(self.cfg.llm.prompt, tr.lang).format(transcript=tr.text())
             out = self._llm.complete(prompt, self.summary_chunk.emit)
             if not out.strip():
                 if self._summary_cancelled:

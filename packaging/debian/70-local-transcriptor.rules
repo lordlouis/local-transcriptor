@@ -1,0 +1,4 @@
+# Local Transcriptor: the user at the seat may use the Intel NPU and create a virtual
+# keyboard (to type the dictation), without joining the render or input groups.
+SUBSYSTEM=="accel", KERNEL=="accel*", TAG+="uaccess"
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

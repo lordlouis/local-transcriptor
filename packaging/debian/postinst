@@ -25,6 +25,13 @@ case "$1" in
       echo "         Retry with: sudo dpkg-reconfigure local-transcriptor"
       exit 0
     }
+    # NPU and virtual-keyboard access for the logged-in user (udev rule shipped in the package)
+    if command -v udevadm >/dev/null; then
+      modprobe uinput 2>/dev/null || true
+      udevadm control --reload-rules 2>/dev/null || true
+      udevadm trigger --action=change --subsystem-match=accel 2>/dev/null || true
+      udevadm trigger --action=change --subsystem-match=misc --sysname-match=uinput 2>/dev/null || true
+    fi
     command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
     command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q /usr/share/icons/hicolor || true
     echo "Local Transcriptor installed. Open it from Activities; the wizard downloads the speech model."

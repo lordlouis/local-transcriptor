@@ -140,6 +140,15 @@ class MainWindow(QMainWindow):
         a_setup = QAction(_("Speech model and setup wizard…"), self)
         a_setup.triggered.connect(lambda: self.on_setup())
         s.addActions([a_pref, a_doc, a_setup])
+        h = self.menuBar().addMenu(_("&Help"))
+        a_about = QAction(_("About {app}…", app=APP_NAME), self)
+        a_about.triggered.connect(self.show_about)
+        h.addAction(a_about)
+
+    def show_about(self) -> None:
+        from .about_dialog import AboutDialog
+
+        AboutDialog(self).exec()
 
     # ------------------------------------------------------------ signals
     def _connect(self) -> None:
