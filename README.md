@@ -2,10 +2,21 @@
 
 *[Leer en español](README.es.md)*
 
-**Fully local** dictation and meeting transcription for Ubuntu. Speech recognition
+**Fully local** dictation and meeting transcription for **Linux (Ubuntu, Debian and derivatives), Windows and macOS**. Speech recognition
 runs on the **Intel NPU** (or GPU/CPU) with OpenVINO. The app has a tray icon, global
 shortcuts, and writes meeting minutes with the LLM you already use: Goose, Ollama,
-LM Studio, llama.cpp, any OpenAI-compatible API, or a CLI such as Claude Code.
+LM Studio, llama.cpp, any OpenAI-compatible API, or a CLI such as Claude Code, Antigravity, Gemini CLI or Codex.
+
+| System | Installer | Whisper runs on |
+|---|---|---|
+| Ubuntu 22.04+, Debian 12+ and derivatives (Linux Mint, Pop!_OS, Zorin…), x86-64 | `.deb` | Intel NPU → GPU → CPU |
+| Other Linux distros (Fedora, Arch, openSUSE…) | from source: `./install.sh` | Intel NPU → GPU → CPU |
+| Windows 10/11 (x64) | `-setup.exe` | Intel NPU → GPU → CPU |
+| macOS 12 or newer (Apple Silicon) | `.pkg` | CPU |
+
+Download them from [Releases](https://github.com/lordlouis/local-transcriptor/releases). The Windows and
+macOS versions are new in 0.2.0: CI installs and tests them on both systems, but they have had little use on
+real machines yet, so please report what works and what doesn't.
 
 The interface is available in English and Spanish.
 
@@ -15,7 +26,7 @@ The interface is available in English and Spanish.
 |---|---|
 | **Dictation** into any window | Press the global shortcut, speak, press it again. Phrases are transcribed *while* you speak, so the text appears almost instantly. It is typed with `dotool`/`ydotool` or copied to the clipboard. |
 | **Meeting / system audio** | Records your microphone and the audio output (Meet, Teams, Zoom…). It identifies speakers and saves `~/Transcripts/meeting_*.md` live. Without headphones, phrases your mic only picked up from the speakers are filtered out. |
-| **LLM minutes** | Detects which LLMs are installed and lists their providers and models. The summary streams in and replaces "Participant N" with real names. The prompt is editable per language. |
+| **LLM minutes** | Detects which LLMs are installed and lists their providers and models. The summary streams in and replaces "Participant N" with real names. Besides the built-in minutes prompt (editable per language) you can create your own prompts and pick one in the window. |
 | **Microphone off** | Detects software mute (key, GNOME), 0 % volume and hardware switches (dead signal). It blocks dictation, warns you and changes the tray icon. |
 | **Past transcripts** | *File → Open transcript* (also opens the `.txt` files from the old `transcribir_sistema.py`). |
 
@@ -28,8 +39,12 @@ The interface is available in English and Spanish.
 | ECAPA voice embeddings (optional) | CPU with limited threads, in parallel with the NPU |
 | LLM | the chosen backend (llama.cpp/Ollama on a dGPU, cloud…) |
 
-If an OpenAI-compatible Whisper server is running (e.g. on `:8181`) and the engine is set
-to *Automatic*, that server is used and the NPU stays shared with other apps.
+Instead of Whisper in the app, the engine can be a **server or API** with an OpenAI-compatible
+`/v1/audio/transcriptions` endpoint: a Whisper server on this machine shared with other apps
+(e.g. `127.0.0.1:8181`, so the NPU loads the model once), or a cloud service (Groq, OpenAI,
+Mistral, or any URL). The API key can be the key itself or the name of the environment variable
+that holds it (`GROQ_API_KEY`…). *Test connection* sends one second of silence; if the server
+fails, the local Whisper takes over. With a cloud API, your audio is sent to that provider.
 
 ## LLM backends
 
@@ -41,28 +56,31 @@ Detection runs at startup, in the setup wizard, and with `local-transcriptor llm
 | **Goose** | `goose` is installed | providers enabled in `~/.config/goose/config.yaml` and `custom_providers/`; models from each provider's config or `/models` |
 | **Ollama** | the server answers on `$OLLAMA_HOST` or `127.0.0.1:11434` | `/api/tags` |
 | **OpenAI-compatible API** | LM Studio (:1234), llama.cpp (:8080), vLLM (:8000), Jan (:1337), LiteLLM (:4000) or text-generation-webui (:5000) is running; or Goose custom providers, `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `GROQ_API_KEY`, or `llm.extra_providers` are configured | `/v1/models` |
-| **CLI command** | `claude` (Claude Code), `llm` or `aichat` is installed, or a custom command is set | built-in list or `llm models` |
+| **CLI command** | an AI CLI is installed: `claude` (Claude Code), `agy` (Google Antigravity), `gemini` (Gemini CLI), `codex` (OpenAI Codex), `copilot` (GitHub Copilot), `cursor-agent` (Cursor), `qwen` (Qwen Code), `opencode`, `llm` or `aichat`; or a custom command is set. The prompt goes on stdin; CLIs that ignore stdin (Antigravity, Copilot, Cursor, opencode) are told to read it from a temporary file, so long meetings fit. In a custom command, `{prompt}` passes it as an argument and `{prompt_file}` as a file | the CLI's own model list when it has one (`agy models`, `llm models`…) |
 
 The main window lets you switch backend, provider and model at any time. The ⟳
 buttons detect backends or list models again.
 
 ## Installation
 
-### Option A: .deb package (recommended)
+### Ubuntu, Debian and derivatives: .deb package (recommended)
 
 Download the `.deb` from [Releases](https://github.com/lordlouis/local-transcriptor/releases) and run:
 
 ```bash
-sudo apt install ./local-transcriptor_0.1.3_amd64.deb
+sudo apt install ./local-transcriptor_0.2.0_amd64.deb
 ```
 
-The package installs the app in `/opt/local-transcriptor`. It then creates the app's
-Python environment in `/opt/local-transcriptor/venv`, which downloads about 600 MB from
-PyPI, so it needs internet.
+The package is small (~15 MB): it carries the app, [uv](https://docs.astral.sh/uv/) and a list of pinned
+dependency versions. While installing it downloads Python 3.12 and those dependencies (~550 MB, OpenVINO,
+ONNX Runtime and Qt) into `/opt/local-transcriptor`, so it needs internet. If that step fails, retry with
+`sudo dpkg-reconfigure local-transcriptor`. It works on Ubuntu 22.04 and newer, Debian 12 and newer, and distros based on them (it is tested on Ubuntu).
 
 The first time you open Local Transcriptor, a wizard:
 
-1. checks dependencies, NPU/GPU and permissions, and shows how to fix each problem,
+1. checks dependencies, NPU/GPU and permissions. **Fix everything** solves what it can in one step:
+   NPU and typing access (a udev rule, no group change or new login), missing packages, the
+   `ydotool` service, the tray icon extension and the Whisper download. It asks for your password once,
 2. downloads the Whisper model you choose (or uses a folder you already have),
 3. shows the detected LLMs so you can pick one,
 4. offers to create the global shortcuts and autostart for your user.
@@ -74,7 +92,7 @@ that: it does not download Whisper. Pass `--ecapa-path` to reuse an ECAPA model 
 local-transcriptor setup --diarization [--ecapa-path ~/models/ecapa-voxceleb]
 ```
 
-### Option B: from source (no sudo)
+### Any Linux distro: from source (no sudo)
 
 ```bash
 git clone https://github.com/lordlouis/local-transcriptor && cd local-transcriptor
@@ -87,19 +105,56 @@ git clone https://github.com/lordlouis/local-transcriptor && cd local-transcript
 
 To uninstall, run `sudo apt remove local-transcriptor` or `./uninstall.sh [--purge]`.
 
-### System requirements
+### Windows and macOS
+
+Download from [Releases](https://github.com/lordlouis/local-transcriptor/releases):
+
+- **Windows 10/11 x64**: `LocalTranscriptor-<version>-windows-x64-setup.exe`. Installs for your user
+  (no administrator rights) in `%LOCALAPPDATA%\Programs\Local Transcriptor`, with Start menu entries for
+  the app and for *diagnostics* (`doctor`). Uninstall it from *Settings → Apps*.
+- **macOS 12+ on Apple Silicon**: `LocalTranscriptor-<version>-macos-arm64.pkg`. Installs
+  `/Applications/Local Transcriptor.app` and the `local-transcriptor` command in `/usr/local/bin`.
+  To uninstall, delete the app and that link.
+
+Like the `.deb`, both installers are small (~20 MB) and download Python 3.12 and the pinned dependencies
+(~450 MB) while installing, so they need internet. Run `install-env.cmd` in the installation folder
+(Windows) or `sudo "/Applications/Local Transcriptor.app/Contents/Resources/install-env.sh"` (macOS) to
+repair an installation.
+
+The installers are not signed. Windows SmartScreen shows "Windows protected your PC": click *More info →
+Run anyway*. macOS blocks the package the first time: right-click it, choose *Open*, and confirm.
+
+| | Windows | macOS |
+|---|---|---|
+| Whisper | NPU (Core Ultra, current Intel driver) → GPU → CPU | CPU (OpenVINO on Apple Silicon); prefer *Small* or *Medium* |
+| System audio for meetings | WASAPI loopback of the default output | needs a virtual device such as [BlackHole](https://existential.audio/blackhole/) receiving the meeting audio (Multi-Output Device); without it, only the mic is recorded |
+| Typing the dictation, global shortcuts | built in (Ctrl+Alt+D / Ctrl+Alt+R) | built in (Ctrl+Option+D / R); grant *Accessibility* in System Settings → Privacy & Security |
+| Microphone mute detection | dead signal only | dead signal only; macOS asks for microphone access |
+| Speaker identification | `local-transcriptor setup --diarization` (installs CPU torch, ~1.2 GB) | same, run with `sudo` |
+
+CI builds each installer on GitHub's Windows and macOS runners and checks it there (unit tests, a silent
+install, a selftest of the installed app that transcribes speech synthesized by the OS, a GUI launch and,
+on Windows, the uninstall). Real microphones, system
+audio, global shortcuts and typing are not available on those runners, so they are untested on real
+hardware: please report what works.
+
+### System requirements (Linux)
 
 | Needed for | Package |
 |---|---|
-| Python ≥ 3.11 with venv | `python3-venv` |
+| Python ≥ 3.11 with venv (source install only) | `python3-venv` |
 | PipeWire/PulseAudio (`pactl`, `parec`) | `pulseaudio-utils` |
 | Notifications / clipboard | `libnotify-bin`, `wl-clipboard` |
 | Tray icon on GNOME | `gnome-shell-extension-appindicator` (enabled) |
 | Typing the dictation | [dotool](https://git.sr.ht/~geb/dotool) with access to `/dev/uinput` (types accents with your layout; build it from source), or `ydotool` with its service running (plain ASCII only: text with accents goes to the clipboard) |
-| Intel NPU (optional) | [linux-npu-driver](https://github.com/intel/linux-npu-driver), and your user in the `render` group |
+| Intel NPU (optional) | [linux-npu-driver](https://github.com/intel/linux-npu-driver); access comes from the package's udev rule (or *Fix everything*) |
 | An LLM (optional) | [Goose](https://block.github.io/goose), [Ollama](https://ollama.com), LM Studio, llama.cpp… |
 
 `local-transcriptor doctor` checks all of this and tells you how to fix what is missing.
+
+The package names above are Debian/Ubuntu's. `install.sh`, `doctor` and *Fix everything* detect your
+package manager (apt, dnf, yum, zypper, pacman or apk) and use its names; they are listed in
+`localtranscriptor/distro.py`, the one place to edit to support another distro family.
 
 ## Commands
 
@@ -113,6 +168,7 @@ local-transcriptor models                # Whisper model catalog
 local-transcriptor mic-watch             # test microphone-off detection
 local-transcriptor unintegrate           # remove shortcuts and autostart
 local-transcriptor-ctl dictate|meeting|meeting-sysonly|summary|show|quit
+local-transcriptor selftest [--wav F --expect W…]   # end-to-end check of a build (CI)
 ```
 
 ## Configuration
@@ -125,7 +181,7 @@ Everything is editable in *Settings → Preferences* and stored in
 | Interface language | system language (English or Spanish) |
 | Whisper model / custom path / models folder | `whisper-large-v3-turbo-int8-ov` in `~/.local/share/local-transcriptor/models` |
 | Device | AUTO (NPU → GPU → CPU) |
-| Engine | Automatic (HTTP server if one exists, otherwise local) · configurable URL |
+| Engine | Local (Whisper in the app) or server/API: provider, URL, API key, model, local fallback |
 | Speech language | `es` (or auto-detect) |
 | Microphone, speech threshold, silences, max segment | default source, 0.5, 0.8 s / 0.6 s, 25 s |
 | Speaker labels | "You" / "System" (or "Tú" / "Sistema" for Spanish speech) |
@@ -135,7 +191,7 @@ Everything is editable in *Settings → Preferences* and stored in
 | Extra OpenAI-compatible providers | `llm.extra_providers` in the JSON (`name`, `base_url`, `models`, `api_key_env`, `request_params`) |
 | Per-model request fields (e.g. `"reasoning_effort": "low"` for reasoning models) | taken from Goose custom providers' `request_params`, or `request_params` in `llm.extra_providers` (`"*"` = every model) |
 | Echo filter: drop mic phrases that are only the speakers' sound | `audio.echo_filter` (`true`) |
-| Summary prompt | `~/.config/local-transcriptor/prompts/summary.<lang>.md` |
+| Prompts | built-in minutes: `~/.config/local-transcriptor/prompts/summary.<lang>.md`; your own: `prompts/custom.json` |
 | Shortcuts and autostart | *System* tab |
 | Transcripts folder | `~/Transcripts` (`~/Transcripciones` with a Spanish interface) |
 
@@ -159,7 +215,10 @@ make deb             # dist/local-transcriptor_<version>_amd64.deb
 ```
 
 When you push a `vX.Y.Z` tag to GitHub, `.github/workflows/release.yml` runs the tests,
-builds the `.deb` and publishes it on the Releases page.
+builds the `.deb` and the Windows and macOS installers, installs each one on its runner to test it,
+and publishes them on the Releases page. The installers pin the dependency versions listed in
+`packaging/requirements/`; regenerate them with `packaging/requirements/compile.sh` after changing
+`pyproject.toml`.
 
 ### Translations
 
@@ -184,9 +243,11 @@ localtranscriptor/
   llm/              backends (Goose, Ollama, OpenAI-compatible, CLI), clients, prompts
   models.py         model catalog and Hugging Face downloads
   doctor.py         dependency diagnostics
-  desktop.py        GNOME shortcuts and autostart
+  platforms.py      OS differences (paths, default shortcuts)
+  desktop.py        autostart and shortcuts (GNOME, Windows registry, macOS LaunchAgent)
+  hotkeys.py        in-app global shortcuts on Windows/macOS (pynput)
   ui/               window, LLM picker, preferences, wizard, tray, icons
-packaging/          build-deb.sh and package scripts
+packaging/          build-deb.sh, package scripts, pyinstaller/ (Windows and macOS builds)
 ```
 
 MIT license. Includes `silero_vad.onnx` (MIT, Silero Team).

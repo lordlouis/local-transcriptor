@@ -5,12 +5,27 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  # Actions tab → "CI and release" → Run workflow: build and test one system only.
+  # (GitHub offers this button once the workflow is on the default branch.)
+  workflow_dispatch:
+    inputs:
+      only:
+        description: System to build and test
+        type: choice
+        options: [all, linux, windows, macos]
+        default: all
+
+# A new push to the same branch or PR cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: write
 
 jobs:
   build:
+    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'linux' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +43,23 @@ jobs:
         run: |
           pip install build setuptools wheel
           packaging/build-deb.sh
+      - name: Install the .deb (downloads Python and the pinned dependencies)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ./dist/*.deb espeak-ng
+          test -x /opt/local-transcriptor/venv/bin/local-transcriptor || { sudo cat /var/log/local-transcriptor-install.log; exit 1; }
+          du -sh /opt/local-transcriptor
+      - name: Selftest of the installed package
+        env:
+          QT_QPA_PLATFORM: offscreen
+          SELFTEST_TRACE: "1"
+        run: |
+          espeak-ng -v en-us -w speech.wav "Hello world. This is a transcription test."
+          local-transcriptor selftest --wav speech.wav --expect transcription test --models-dir "$RUNNER_TEMP/models"
+      - name: Remove the .deb
+        run: |
+          sudo apt-get remove -y -q local-transcriptor
+          test ! -e /opt/local-transcriptor
       - uses: actions/upload-artifact@v4
         with:
           name: local-transcriptor-deb
@@ -38,3 +70,109 @@ jobs:
         with:
           files: dist/*.deb
           generate_release_notes: true
+
+  # Windows and macOS installers. Each one is built and then checked on the runner:
+  # unit tests, a silent install (which downloads Python and the pinned dependencies),
+  # the installed app's selftest (Qt, VAD, shortcuts and a real Whisper transcription
+  # of speech synthesized by the OS), a GUI launch and the uninstall.
+  installers:
+    needs: build  # the Linux job creates the release; this one only adds files to it
+    # Also runs when "Run workflow" skipped the Linux job.
+    if: ${{ always() && (needs.build.result == 'success' || needs.build.result == 'skipped') && inputs.only != 'linux' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-latest: Apple Silicon
+        os: ${{ fromJSON(inputs.only == 'windows' && '["windows-latest"]' || inputs.only == 'macos' && '["macos-latest"]' || '["windows-latest", "macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tests
+        run: |
+          pip install ".[npu,build]" pytest
+          pytest -q tests
+      - name: Version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: Inno Setup
+        if: runner.os == 'Windows'
+        run: |
+          if [ ! -e "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then choco install innosetup -y --no-progress; fi
+      - name: Build installer
+        run: python packaging/build-installer.py
+
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LOG=install.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; exit $p.ExitCode }
+          $app = "$env:LOCALAPPDATA\Programs\Local Transcriptor"
+          "APPDIR=$app" >> $env:GITHUB_ENV
+          "EXE=$app\venv\Scripts\local-transcriptor.exe" >> $env:GITHUB_ENV
+          "GUI=$app\venv\Scripts\pythonw.exe" >> $env:GITHUB_ENV
+          "{0:N0} MB installed" -f ((Get-ChildItem $app -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+      - name: Install (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sudo installer -pkg dist/*.pkg -target / || { sudo tail -60 /var/log/install.log; exit 1; }
+          app="/Applications/Local Transcriptor.app"
+          echo "EXE=/usr/local/bin/local-transcriptor" >> "$GITHUB_ENV"
+          echo "GUI=$app/Contents/MacOS/LocalTranscriptor" >> "$GITHUB_ENV"
+          du -sh "$app"
+
+      - name: Speech sample (macOS)
+        if: runner.os == 'macOS'
+        run: say -o speech.wav --file-format=WAVE --data-format=LEI16@16000 "Hello world. This is a transcription test."
+      - name: Speech sample (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $s.SetOutputToWaveFile("$PWD\speech.wav")
+          $s.Speak("Hello world. This is a transcription test.")
+          $s.Dispose()
+      - name: Selftest of the installed app
+        env:
+          QT_QPA_PLATFORM: offscreen
+          SELFTEST_TRACE: "1"
+        run: |
+          "$EXE" selftest --wav speech.wav --expect transcription test --models-dir "$RUNNER_TEMP/models"
+          "$EXE" doctor || true
+      - name: GUI starts and stays up
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then "$GUI" -m localtranscriptor --show & else "$GUI" --show & fi
+          pid=$!
+          sleep 20
+          if ! kill -0 "$pid" 2>/dev/null; then echo "the app exited early"; exit 1; fi
+          kill "$pid" || true
+
+      - name: Uninstall (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process "$env:APPDIR\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -Wait -PassThru
+          Start-Sleep 5
+          if (Test-Path "$env:APPDIR\venv") { Get-ChildItem $env:APPDIR; exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-transcriptor-${{ runner.os }}
+          path: |
+            dist/*-setup.exe
+            dist/*.pkg
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*-setup.exe
+            dist/*.pkg

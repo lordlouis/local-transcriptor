@@ -15,6 +15,7 @@ from .controller import Controller
 from .hardware import limit_cpu_threads
 from .i18n import set_language, tr as _
 from .ipc import IPCServer, send
+from .platforms import IS_LINUX
 from .ui.icons import app_svg, state_icon
 from .ui.main_window import MainWindow
 from .ui.settings_dialog import SettingsDialog
@@ -30,8 +31,16 @@ def _icon_path() -> str:
     return str(p)
 
 
+_TRAY: QSystemTrayIcon | None = None  # used for notifications on Windows/macOS
+
+
 def desktop_notify(title: str, body: str, urgent: bool = False) -> None:
-    """Native GNOME notification (more reliable than tray balloons on Wayland)."""
+    """Linux: notify-send (more reliable than tray balloons on Wayland). Windows/macOS: tray balloon."""
+    if not IS_LINUX:
+        if _TRAY is not None:
+            icon = QSystemTrayIcon.Warning if urgent else QSystemTrayIcon.Information
+            _TRAY.showMessage(title, body, icon, 5000)
+        return
     if shutil.which("notify-send"):
         subprocess.Popen(
             ["notify-send", "-a", APP_NAME, "-i", _icon_path(), "-t", "3500",
@@ -43,6 +52,10 @@ def desktop_notify(title: str, body: str, urgent: bool = False) -> None:
 
 def run(argv: list[str]) -> int:
     cfg = AppConfig.load()
+    from .stt.remote import migrate_auto
+
+    if AppConfig.exists() and migrate_auto(cfg.stt):
+        cfg.save()
     set_language(cfg.ui_language)
     limit_cpu_threads(cfg.cpu_threads)
 
@@ -74,6 +87,10 @@ def run(argv: list[str]) -> int:
             if cfg.ui_language != lang0:
                 QMessageBox.information(win, APP_NAME, _("The interface language changes after restarting {app}.",
                                                         app=APP_NAME))
+            win.llm.reload_prompts()
+            if getattr(win, "on_shortcuts_changed", None):
+                win.on_shortcuts_changed()
+            win.refresh_shortcuts()
             ctl.mic.source = cfg.audio.mic_source
             ctl.mic.refresh(force=True)
             for m in (win.m_mic, win.m_sys):
@@ -91,6 +108,8 @@ def run(argv: list[str]) -> int:
     if QSystemTrayIcon.isSystemTrayAvailable():
         tray = Tray(ctl, win, open_settings, quit_app)
         tray.show()
+        global _TRAY
+        _TRAY = tray
 
     ctl.notify.connect(lambda t, b: desktop_notify(t, b, urgent=t == _("Microphone off")))
     ctl.dictation_done.connect(lambda text, how: desktop_notify(_("Dictation {how}", how=how), text[:200]))
@@ -101,6 +120,9 @@ def run(argv: list[str]) -> int:
     def open_setup(first_run: bool = False):
         if SetupDialog(cfg, win, first_run=first_run).exec():
             ctl.reload_stt()
+            if getattr(win, "on_shortcuts_changed", None):
+                win.on_shortcuts_changed()
+            win.refresh_shortcuts()
 
     win.on_doctor = lambda: DoctorDialog(cfg, win).exec()
     win.on_setup = lambda: open_setup(False)
@@ -126,6 +148,16 @@ def run(argv: list[str]) -> int:
             quit_app()
 
     ipc.command.connect(on_cmd)
+
+    # Windows/macOS: the app registers the global shortcuts itself (GNOME does it on Linux).
+    from .hotkeys import HotkeyService
+
+    hotkeys = HotkeyService(app)
+    hotkeys.triggered.connect(on_cmd)
+    hotkeys.reload()
+    if hotkeys.error:
+        desktop_notify(_("Global shortcuts unavailable"), hotkeys.error[:200], urgent=True)
+    win.on_shortcuts_changed = hotkeys.reload
 
     hidden = "--hidden" in argv or (cfg.start_hidden and tray is not None and "--show" not in argv)
     if not hidden or tray is None:

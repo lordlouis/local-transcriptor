@@ -82,14 +82,6 @@ class Controller(QObject):
             self.stt_ready.emit(self.stt.name, self.stt.device)
             self.status.emit(_("Ready · {engine}", engine=self.stt.name))
         except ModelMissing as exc:
-            # At login the shared STT service may start after us: wait for it before asking.
-            if self.cfg.stt.backend == "auto":
-                from .stt.engines import RemoteWhisper
-
-                for _i in range(10):
-                    time.sleep(2)
-                    if RemoteWhisper.is_alive(self.cfg.stt.remote_url):
-                        return self._load_stt()
             self.status.emit(_("The speech model has not been downloaded"))
             self.model_missing.emit(str(exc))
         except Exception as exc:  # noqa: BLE001
@@ -163,7 +155,7 @@ class Controller(QObject):
             prob = seg.feed(block)
             self._emit_level("mic", block, prob)
 
-        cap = AudioCapture(devices.resolve_mic(a.mic_source), on_block, "mic")
+        cap = AudioCapture(devices.resolve_mic(a.mic_source), on_block, "mic", self._capture_error)
         self._captures, self._segmenters = [cap], [seg]
         cap.start()
         self._set_mode(DICTATION)
@@ -218,7 +210,14 @@ class Controller(QObject):
         if self.cfg.diarization.enabled and self._speaker_id is None:
             threading.Thread(target=self._load_diarization, daemon=True).start()
 
-        channels = [("system", devices.resolve_monitor(a.system_sink))]
+        system_dev = devices.resolve_monitor(a.system_sink)
+        channels = [("system", system_dev)] if system_dev else []
+        if not system_dev:
+            # macOS without BlackHole (or similar): only the microphone can be recorded
+            self.notify.emit(_("System audio not available"),
+                             _("Install a loopback device such as BlackHole and send the meeting audio to it. "
+                               "Recording the microphone only."))
+            include_mic = True
         if include_mic:
             channels.insert(0, ("mic", devices.resolve_mic(a.mic_source)))
             st = self.mic.refresh()
@@ -256,11 +255,14 @@ class Controller(QObject):
                 ts_holder["t"] = dt.datetime.now().strftime("%H:%M:%S")
             self._emit_level(ch, block, prob)
 
-        cap = AudioCapture(dev, on_block, ch)
+        cap = AudioCapture(dev, on_block, ch, self._capture_error)
         cap.start()
         self._captures.append(cap)
         self._segmenters.append(seg)
         self.vad_name = getattr(seg.vad, "name", "")
+
+    def _capture_error(self, err: str) -> None:
+        self.notify.emit(_("Audio capture failed"), err[:300])
 
     def _load_diarization(self) -> None:
         try:
@@ -375,7 +377,7 @@ class Controller(QObject):
             self.summary_started.emit(label)
             self._llm.on_thinking = lambda s: self.status.emit(
                 _("{model} is reasoning… {seconds} s", model=label, seconds=int(s)))
-            prompt = load_prompt("summary", tr.lang).format(transcript=tr.text())
+            prompt = load_prompt(self.cfg.llm.prompt, tr.lang).format(transcript=tr.text())
             out = self._llm.complete(prompt, self.summary_chunk.emit)
             if not out.strip():
                 if self._summary_cancelled:

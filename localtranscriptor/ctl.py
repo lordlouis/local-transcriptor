@@ -26,7 +26,9 @@ def main() -> int:
     if cmd in ("quit", "ping"):
         return 1
     # Start the app and retry (the STT engine loads in the background).
-    subprocess.Popen([sys.executable, "-m", "localtranscriptor", "--hidden"], start_new_session=True,
+    from .desktop import app_argv
+
+    subprocess.Popen([*app_argv(), "--hidden"], start_new_session=True,
                      stdout=subprocess.DEVNULL, stderr=open(os.devnull, "w"))
     for _ in range(40):
         time.sleep(0.25)

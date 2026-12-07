@@ -13,7 +13,7 @@ CONTENT = {
     "en": {"you": "You", "system": "System", "participant": "Participant", "transcript": "Transcript",
            "summary": "Summary", "meeting": "meeting", "dictation": "dictation"},
     "es": {"you": "Tú", "system": "Sistema", "participant": "Participante", "transcript": "Transcripción",
-           "summary": "Minuta", "meeting": "reunion", "dictation": "dictado"},
+           "summary": "Resumen", "meeting": "reunion", "dictation": "dictado"},
 }
 
 
@@ -48,8 +48,8 @@ class Transcript:
         self._fh = None
 
     _LINE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s*\[([^\]]+)\]\s*(.*?)\s*$")
-    # "## Minuta" (Spanish / legacy transcribir_sistema.py) or "## Summary".
-    _SUMMARY = re.compile(r"^(?:-{3,}|={20,})\s*\n+##\s*(?:Minuta|Summary)[^\n]*\n", re.MULTILINE)
+    # "## Resumen" (Spanish), "## Minuta" (earlier versions / transcribir_sistema.py) or "## Summary".
+    _SUMMARY = re.compile(r"^(?:-{3,}|={20,})\s*\n+##\s*(?:Minuta|Resumen|Summary)[^\n]*\n", re.MULTILINE)
 
     @classmethod
     def from_file(cls, path: str | Path, mic_labels: tuple[str, ...] = ("You", "Tú")) -> "Transcript":

@@ -49,7 +49,9 @@ def detect() -> HardwareInfo:
                     info.cpu_name = line.split(":", 1)[1].strip()
                     break
     except OSError:
-        pass
+        import platform
+
+        info.cpu_name = platform.processor() or platform.machine() or "CPU"
     try:
         import openvino as ov
 

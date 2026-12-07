@@ -5,8 +5,9 @@ goose      ``goose run`` with any provider configured in Goose
 ollama     Ollama's local server (models from ``/api/tags``)
 openai     any OpenAI-compatible API: LM Studio, llama.cpp, vLLM, Jan,
            LiteLLM, Goose custom providers, OpenAI/OpenRouter/Groq keys…
-command    a CLI that reads the prompt on stdin: Claude Code, llm, aichat
-           or your own command
+command    an AI CLI in non-interactive mode: Claude Code, Antigravity,
+           Gemini CLI, Codex, Copilot, Cursor, Qwen Code, opencode, llm,
+           aichat or your own command
 =========  ==============================================================
 
 Every backend lists its providers and models so the window (and the setup wizard)
@@ -44,13 +45,41 @@ ENV_APIS = [
     ("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
     ("groq", "Groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY"),
 ]
-# CLIs that take the prompt on stdin and print the answer. {model} = chosen model.
+# AI CLIs in one-shot (headless) mode: the prompt goes on stdin; CLIs that ignore stdin
+# get "{prompt_file}", an instruction to read the prompt from a temporary file.
+# {model} = chosen model.
+# (id, label, command, model arguments, suggested models, command that lists models)
 COMMAND_PRESETS = [
     ("claude", "Claude Code", ["claude", "-p", "--output-format", "text"], ["--model", "{model}"],
-     ["sonnet", "opus", "haiku"]),
-    ("llm", "llm (Simon Willison)", ["llm"], ["-m", "{model}"], []),
-    ("aichat", "aichat", ["aichat"], ["-m", "{model}"], []),
+     ["sonnet", "opus", "haiku"], None),
+    ("agy", "Google Antigravity CLI", ["agy", "-p", "{prompt_file}"], ["--model", "{model}"], [], ["agy", "models"]),
+    ("gemini", "Gemini CLI", ["gemini"], ["-m", "{model}"], [], None),
+    ("codex", "OpenAI Codex CLI", ["codex", "exec", "--skip-git-repo-check", "-"], ["-m", "{model}"], [], None),
+    ("copilot", "GitHub Copilot CLI", ["copilot", "-p", "{prompt_file}"], ["--model", "{model}"], [], None),
+    ("cursor", "Cursor CLI", ["cursor-agent", "-p", "--output-format", "text", "{prompt_file}"], ["--model", "{model}"],
+     [], ["cursor-agent", "models"]),
+    ("qwen", "Qwen Code", ["qwen"], ["-m", "{model}"], [], None),
+    ("opencode", "opencode", ["opencode", "run", "{prompt_file}"], ["-m", "{model}"], [], ["opencode", "models"]),
+    ("llm", "llm (Simon Willison)", ["llm"], ["-m", "{model}"], [], ["llm", "models", "list"]),
+    ("aichat", "aichat", ["aichat"], ["-m", "{model}"], [], ["aichat", "--list-models"]),
 ]
+
+
+def _parse_model_list(out: str, preset: str) -> list[str]:
+    """First word of each line, skipping headers ("Available models:") and blanks."""
+    models = []
+    for ln in out.splitlines():
+        ln = ln.strip().lstrip("-*• ").strip()
+        if not ln or ln.endswith(":") or ln.lower().startswith(("available", "usage", "model ", "name")):
+            continue
+        if preset == "llm":  # "OpenAI Chat: gpt-4o (aliases: 4o)"
+            if ": " not in ln:
+                continue
+            ln = ln.split(": ", 1)[1]
+        word = ln.split()[0].strip(",")
+        if word and word not in models:
+            models.append(word)
+    return models
 
 
 @dataclass
@@ -240,7 +269,7 @@ class CommandBackend(Backend):
         if self.cfg.command.strip():
             out.append(Provider("custom", _("Custom: {cmd}", cmd=self.cfg.command.strip()[:40]), source="config",
                                 command=shlex.split(self.cfg.command)))
-        for name, label, base, model_args, models in COMMAND_PRESETS:
+        for name, label, base, model_args, models, _lister in COMMAND_PRESETS:
             if find_executable(base[0]):
                 out.append(Provider(name, label, source="preset", models=list(models),
                                     command=base + model_args))
@@ -254,13 +283,17 @@ class CommandBackend(Backend):
         p = self.provider(provider)
         if not p:
             return []
-        if provider == "llm":
+        lister = next((x[5] for x in COMMAND_PRESETS if x[0] == provider), None)
+        if lister:
             try:
-                out = subprocess.run([find_executable("llm"), "models", "list"], capture_output=True, text=True,
-                                     timeout=5).stdout
-                return [ln.split(": ", 1)[1].split(" ")[0] for ln in out.splitlines() if ": " in ln]
+                out = subprocess.run([find_executable(lister[0]), *lister[1:]], capture_output=True, text=True,
+                                     encoding="utf-8", errors="replace", timeout=20,
+                                     env=dict(os.environ, NO_COLOR="1")).stdout
+                found = _parse_model_list(out, provider)
+                if found:
+                    return found
             except (OSError, subprocess.SubprocessError, TypeError):
-                return []
+                pass
         return list(p.models)
 
     def client(self, provider: str, model: str) -> LLMClient:

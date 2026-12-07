@@ -1,4 +1,4 @@
-"""Persistent settings in ~/.config/local-transcriptor/config.json."""
+"""Persistent settings (~/.config/local-transcriptor/config.json on Linux; see platforms.py)."""
 from __future__ import annotations
 
 import json
@@ -7,26 +7,34 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import APP_ID
+from .platforms import config_dir, data_dir
 
-CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / APP_ID
+CONFIG_DIR = config_dir(APP_ID)
 CONFIG_FILE = CONFIG_DIR / "config.json"
-DATA_DIR = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / APP_ID
+DATA_DIR = data_dir(APP_ID)
 PROMPTS_DIR = CONFIG_DIR / "prompts"
-RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
 
 SAMPLE_RATE = 16000
 
 
 @dataclass
 class STTConfig:
-    # auto: use the HTTP server if it answers, otherwise load Whisper in this process.
-    backend: str = "auto"  # auto | local | remote
+    # local: Whisper loaded in this process. remote: a server or API (see stt/remote.py).
+    # ("auto", from older versions, is migrated by stt.remote.migrate_auto.)
+    backend: str = "local"  # local | remote
     # Catalog model (see models.py); downloaded into models_dir when missing.
     model_id: str = "whisper-large-v3-turbo-int8-ov"
     # Explicit path to an existing OpenVINO model (takes precedence over model_id).
     model_path: str = ""
     device: str = "AUTO"  # AUTO (NPU>GPU>CPU) | NPU | GPU | CPU
+    # Server or API: preset id from stt/remote.py PROVIDERS, endpoint, model and API key.
+    remote_provider: str = "local-server"
     remote_url: str = "http://127.0.0.1:8181/v1/audio/transcriptions"
+    remote_model: str = ""  # "" = the preset's first model
+    # The key itself, or the name of an environment variable (or Goose secret) holding it.
+    remote_api_key: str = ""
+    # If the server or API fails, transcribe with the local Whisper (when it is downloaded).
+    fallback_local: bool = True
     language: str = "es"  # Whisper language code; "" = auto-detect
 
 
@@ -61,13 +69,15 @@ class LLMConfig:
     provider: str = ""  # "" = the backend's default (e.g. the provider configured in Goose)
     model: str = ""
     auto_summary: bool = True
+    prompt: str = "summary"  # id from llm/prompts.py: "summary" (minutes) or one of the user's prompts
     temperature: float = 0.3
     ollama_url: str = ""  # "" = $OLLAMA_HOST or http://127.0.0.1:11434
     # Probe well-known local OpenAI-compatible servers (LM Studio, llama.cpp, vLLM, Jan…).
     scan_local_servers: bool = True
     # Extra OpenAI-compatible providers: [{"name", "base_url", "models", "api_key_env"}]
     extra_providers: list = field(default_factory=list)
-    # Custom CLI for the "command" backend; prompt goes to stdin. {model} is replaced.
+    # Custom CLI for the "command" backend: the prompt goes to stdin, or replaces {prompt}
+    # (argument) or {prompt_file} (instruction to read it from a file). {model} is replaced.
     command: str = ""
     # Read API keys from ~/.config/goose/secrets.yaml (e.g. MYPROVIDER_API_KEY).
     use_goose_secrets: bool = True

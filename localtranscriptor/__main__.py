@@ -9,6 +9,7 @@
   local-transcriptor hw                      detected accelerators
   local-transcriptor unintegrate             remove the user's shortcuts and autostart
   local-transcriptor ctl <command>           same as local-transcriptor-ctl
+  local-transcriptor selftest [--wav F]      check this build end to end (CI)
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ import sys
 from pathlib import Path
 
 from .i18n import set_language, tr as _
+from .platforms import IS_LINUX, default_shortcut
 
 TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
 
@@ -56,8 +58,8 @@ def main() -> int:
     s.add_argument("--diarization", action="store_true", help=_("install CPU torch + speechbrain and fetch ECAPA"))
     s.add_argument("--ecapa-path", help=_("use an existing ECAPA model folder (with --diarization)"))
     s.add_argument("--shortcuts", action="store_true", help=_("create GNOME global shortcuts"))
-    s.add_argument("--dictate-key", default="<Super><Alt>d")
-    s.add_argument("--meeting-key", default="<Super><Alt>r")
+    s.add_argument("--dictate-key", default=default_shortcut("dictate"))
+    s.add_argument("--meeting-key", default=default_shortcut("meeting"))
     s.add_argument("--replace-legacy", action="store_true", help=_("repoint the dictar_global.sh shortcut"))
     s.add_argument("--autostart", action="store_true", help=_("start with the session"))
     s.add_argument("--download", action="store_true",
@@ -68,7 +70,14 @@ def main() -> int:
     s.add_argument("--llm-provider", help=_("provider within the backend"))
     s.add_argument("--llm-model", help=_("model name"))
     s.add_argument("--language", choices=["auto", "en", "es"], help=_("interface language"))
+    from .selftest import add_parser as add_selftest
+
+    add_selftest(sub)
     a = p.parse_args(argv)
+    if a.cmd == "selftest":
+        from .selftest import run as run_selftest
+
+        return run_selftest(a)
 
     if a.cmd == "doctor":
         from .doctor import print_report, run_checks
@@ -119,8 +128,8 @@ def llm_report(cfg, show_models: bool = True) -> int:
 
 def _pip_install(pkgs: list[str], extra: list[str] | None = None) -> int:
     cmd = [sys.executable, "-m", "pip", "install", *(extra or []), *pkgs]
-    if not os.access(sys.prefix, os.W_OK):  # system install (.deb in /opt)
-        cmd = ["pkexec", *cmd]
+    if not os.access(sys.prefix, os.W_OK):  # system install (.deb in /opt, .pkg in /Applications)
+        cmd = ["pkexec" if IS_LINUX else "sudo", *cmd]
     print("→", " ".join(cmd))
     return subprocess.call(cmd)
 
@@ -217,7 +226,7 @@ def setup(a) -> int:
         cfg.save()
 
     if a.shortcuts or a.replace_legacy:
-        if not desktop.gnome_available():
+        if not desktop.shortcuts_available():
             print(_("GNOME not available: bind «local-transcriptor-ctl dictate|meeting» by hand"))
         else:
             if a.replace_legacy:

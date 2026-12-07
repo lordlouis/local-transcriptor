@@ -39,6 +39,7 @@ class Tray(QSystemTrayIcon):
         m.addSeparator()
         m.addAction(self.a_mic)
         m.addAction(QAction(_("Preferences…"), m, triggered=on_settings))
+        m.addAction(QAction(_("About {app}…", app=APP_NAME), m, triggered=lambda: window.show_about()))
         m.addSeparator()
         m.addAction(QAction(_("Quit"), m, triggered=on_quit))
         self._menu = m

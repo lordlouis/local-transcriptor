@@ -1,0 +1,13 @@
+#!/bin/sh
+# $2 is the install location (/Applications). Output goes to /var/log/install.log;
+# a non-zero exit makes Installer report the failure.
+APP="$2/Local Transcriptor.app"
+"$APP/Contents/Resources/install-env.sh" || exit 1
+# Command-line access: local-transcriptor doctor | setup | selftest …
+# (a wrapper, not a symlink: the launcher finds Resources/ relative to its own path)
+if mkdir -p /usr/local/bin; then
+  rm -f /usr/local/bin/local-transcriptor
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$APP/Contents/MacOS/LocalTranscriptor" > /usr/local/bin/local-transcriptor
+  chmod 755 /usr/local/bin/local-transcriptor
+fi
+exit 0

@@ -5,7 +5,6 @@ ES: dict[str, str] = {}
 ES.update({
     "Could not load Whisper on {devices}: {error}": "No se pudo cargar Whisper en {devices}: {error}",
     "Remote STT service": "Servicio STT remoto",
-    "Shared STT service": "Servicio STT compartido",
     "OpenVINO not available": "OpenVINO no disponible",
     "{cpu} ({threads} threads) | {devices}": "{cpu} ({threads} hilos) | {devices}",
     "typed": "escrito",
@@ -151,14 +150,14 @@ ES.update({
     "repoint the dictar_global.sh shortcut": "reapunta el atajo de dictar_global.sh",
     "start with the session": "iniciar con la sesión",
     "do not download the Whisper model": "no descargar el modelo Whisper",
-    "LLM backend for summaries (default: detect)": "sistema LLM para las minutas (por defecto: detectar)",
+    "LLM backend for summaries (default: detect)": "sistema LLM para los resúmenes (por defecto: detectar)",
     "provider within the backend": "proveedor dentro del sistema",
     "model name": "nombre del modelo",
     "interface language": "idioma de la interfaz",
     "Shortcuts and autostart removed.": "Atajos y autoarranque eliminados.",
     "Unknown model: {model}. See: local-transcriptor models": "Modelo desconocido: {model}. Usa: local-transcriptor models",
     "No valid OpenVINO Whisper model in {path}": "No hay un modelo OpenVINO Whisper válido en {path}",
-    "LLM for summaries": "LLM para las minutas",
+    "LLM for summaries": "LLM para los resúmenes",
     "Downloading {repo} (~{size} MB) to {path}": "Descargando {repo} (~{size} MB) en {path}",
     "done": "listo",
     "(not downloaded)": "(sin descargar)",
@@ -184,7 +183,7 @@ ES.update({
 ES.update({
     "A recording is in progress. Stop it and quit?": "Hay una grabación en curso. ¿Detenerla y salir?",
     "Dictation {how}": "Dictado {how}",
-    "Summary ready": "Minuta lista",
+    "Summary ready": "Resumen listo",
     "LLM error": "Error del LLM",
     "Speech engine": "Motor de voz",
     "ready": "listo",
@@ -194,7 +193,7 @@ ES.update({
     "Open window": "Abrir ventana",
     "Dictate": "Dictar",
     "Transcribe meeting / system": "Transcribir reunión / sistema",
-    "Summarize the last meeting": "Generar minuta de la última reunión",
+    "Summarize the last meeting": "Resumir la última reunión",
     "Microphone: checking…": "Micrófono: comprobando…",
     "Preferences…": "Preferencias…",
     "Quit": "Salir",
@@ -217,8 +216,6 @@ ES.update({
     "Detecting installed LLMs…": "Detectando los LLM instalados…",
     "No LLM found": "No se encontró ningún LLM",
     "Local transcription": "Transcripción local",
-    "Dictate into the focused application (also with the global shortcut)":
-        "Dictado a la aplicación con foco (también con el atajo global)",
     "Include my microphone": "Incluir mi micrófono",
     "Engine: loading…": "Motor: cargando…",
     "Microphone": "Micrófono",
@@ -226,10 +223,10 @@ ES.update({
     "Live transcript": "Transcripción en vivo",
     "Clear": "Limpiar",
     "Copy": "Copiar",
-    "Generate summary": "Generar minuta",
+    "Generate summary": "Generar resumen",
     "Cancel": "Cancelar",
     "Open file": "Abrir archivo",
-    "The summary will appear here while it is generated…": "La minuta aparecerá aquí mientras se genera…",
+    "The summary will appear here while it is generated…": "El resumen aparecerá aquí mientras se genera…",
     "Accelerators: {devices}": "Aceleradores: {devices}",
     "&File": "&Archivo",
     "Open transcript to summarize…": "Abrir transcripción para resumir…",
@@ -244,7 +241,7 @@ ES.update({
     "Processing…": "Procesando…",
     "Transcript · {file}": "Transcripción · {file}",
     "Generating with {llm}…": "Generando con {llm}…",
-    "Summary saved to {path}": "Minuta guardada en {path}",
+    "Summary saved to {path}": "Resumen guardado en {path}",
     "Open transcript": "Abrir transcripción",
     "Transcripts (*.md *.txt)": "Transcripciones (*.md *.txt)",
     "The file has no lines formatted as [hh:mm:ss] [Speaker] text":
@@ -255,19 +252,14 @@ ES.update({
 ES.update({
     "Choose folder": "Elegir carpeta",
     "Preferences · {app}": "Preferencias · {app}",
-    "Automatic (service if present, otherwise local)": "Automático (servicio si existe, si no local)",
-    "Local in this process (OpenVINO)": "Local en este proceso (OpenVINO)",
-    "Remote HTTP service": "Servicio HTTP remoto",
     "empty = use the catalog model": "vacío = usar el modelo del catálogo",
     "auto-detect": "detectar automáticamente",
-    "Engine": "Motor",
     "Whisper device": "Dispositivo Whisper",
     "Catalog model": "Modelo del catálogo",
     "Custom model path": "Ruta de modelo propio",
     "Models folder": "Carpeta de modelos",
     "If the model is not downloaded, {app} will offer to download it.":
         "Si el modelo no está descargado, {app} ofrecerá descargarlo.",
-    "Remote service URL": "URL del servicio remoto",
     "Speech language": "Idioma del habla",
     "Speech to text": "Voz a texto",
     "System default": "Predeterminado del sistema",
@@ -293,8 +285,6 @@ ES.update({
         "Usar API keys de ~/.config/goose/secrets.yaml para llamadas directas",
     "Ollama URL": "URL de Ollama",
     "Custom CLI command": "Comando CLI personalizado",
-    "The prompt is sent on stdin; {model} is replaced by the chosen model.":
-        "El prompt se envía por stdin; {model} se reemplaza por el modelo elegido.",
     "Temperature (APIs)": "Temperatura (APIs)",
     "More OpenAI-compatible providers: \"llm.extra_providers\" in config.json.":
         "Más proveedores compatibles con OpenAI: \"llm.extra_providers\" en config.json.",
@@ -308,11 +298,7 @@ ES.update({
         "Los atajos se registran en GNOME (Configuración → Teclado). Vacío = sin atajo.",
     "GNOME not available: bind «local-transcriptor-ctl dictate» in your desktop.":
         "GNOME no disponible: asigna «local-transcriptor-ctl dictate» en tu escritorio.",
-    "Summary prompt for transcripts in": "Prompt de minuta para transcripciones en",
     "Restore default template": "Restaurar plantilla de fábrica",
-    "Summary prompt": "Prompt de minuta",
-    "Use {{transcript}} where the transcript goes. Saved to {path}":
-        "Usa {{transcript}} donde va la transcripción. Se guarda en {path}",
     "The interface language changes after restarting {app}.": "El idioma de la interfaz cambia al reiniciar {app}.",
     "Component": "Componente",
     "Detail / fix": "Detalle / solución",
@@ -331,10 +317,8 @@ ES.update({
     "Download": "Descargar",
     "Cancel download": "Cancelar descarga",
     "Use existing folder…": "Usar carpeta existente…",
-    "LLM for summaries (detected on this machine)": "LLM para las minutas (detectado en este equipo)",
+    "LLM for summaries (detected on this machine)": "LLM para los resúmenes (detectado en este equipo)",
     "Start {app} with the session (hidden in the tray)": "Iniciar {app} con la sesión (oculto en la bandeja)",
-    "Create global shortcuts: Super+Alt+D dictation · Super+Alt+R meeting":
-        "Crear atajos globales: Super+Alt+D dictado · Super+Alt+R reunión",
     "Reuse your current dictar_global.sh shortcut ({key}) for {app}":
         "Reutilizar tu atajo actual de dictar_global.sh ({key}) para {app}",
     "Desktop integration": "Integración con el escritorio",
@@ -350,8 +334,8 @@ ES.update({
 
 # LLM: empty answers, reasoning models
 ES.update({
-    "Summary cancelled": "Minuta cancelada",
-    "Summary failed: {error}": "Falló la minuta: {error}",
+    "Summary cancelled": "Resumen cancelado",
+    "Summary failed: {error}": "Falló el resumen: {error}",
     "{model} hit its token limit before writing an answer.":
         "{model} llegó a su límite de tokens antes de escribir la respuesta.",
     "{model} is reasoning… {seconds} s": "{model} está razonando… {seconds} s",
@@ -367,9 +351,158 @@ ES.update({
 ES.update({
     "Speech model": "Modelo de voz",
     "Choose the Whisper model this app loads.": "Elige el modelo Whisper que carga la app.",
-    "Using the shared speech service": "Usando el servicio de voz compartido",
-    "Transcription runs on the service at {url}. A local model is optional: it is only used when that "
-    "service is not running.":
-        "La transcripción corre en el servicio de {url}. El modelo local es opcional: sólo se usa cuando ese "
-        "servicio no está activo.",
+})
+
+# Windows / macOS
+ES.update({
+    "Accessibility permission": "Permiso de Accesibilidad",
+    "Audio capture failed": "Falló la captura de audio",
+    "Connect a microphone or allow access in the system privacy settings":
+        "Conecta un micrófono o permite el acceso en la privacidad del sistema",
+    "Create global shortcuts: {dictate} dictation · {meeting} meeting":
+        "Crear atajos globales: {dictate} dictado · {meeting} reunión",
+    "Global shortcuts unavailable": "Atajos globales no disponibles",
+    "If your CPU is a Core Ultra, update the Intel NPU driver: {url}":
+        "Si tu CPU es Core Ultra, actualiza el driver de la NPU de Intel: {url}",
+    "Install BlackHole ({url}) and send the meeting audio to it with a Multi-Output Device":
+        "Instala BlackHole ({url}) y envíale el audio de la reunión con un Dispositivo de salida múltiple",
+    "Install a loopback device such as BlackHole and send the meeting audio to it. Recording the microphone only.":
+        "Instala un dispositivo de loopback como BlackHole y envíale el audio de la reunión. "
+        "Se grabará sólo el micrófono.",
+    "System Settings → Privacy & Security → Accessibility → enable {app}":
+        "Ajustes del Sistema → Privacidad y seguridad → Accesibilidad → activa {app}",
+    "System audio": "Audio del sistema",
+    "System audio (WASAPI loopback)": "Audio del sistema (loopback WASAPI)",
+    "System audio not available": "Audio del sistema no disponible",
+    "Type text and global shortcuts (pynput)": "Escribir texto y atajos globales (pynput)",
+    "macOS asks for the Accessibility permission the first time.":
+        "macOS pide el permiso de Accesibilidad la primera vez.",
+    "macOS cannot record other apps by itself; meetings record the mic only":
+        "macOS no puede grabar otras apps por sí solo; las reuniones graban sólo el micrófono",
+    "needed to record audio": "necesario para grabar audio",
+    "needed to type the dictation and to use global shortcuts": "necesario para escribir el dictado y usar atajos globales",
+    "no output device": "sin dispositivo de salida",
+    "none found": "no se encontró ninguno",
+    "{app} listens for these shortcuts while it runs. Empty = no shortcut.":
+        "{app} escucha estos atajos mientras está abierta. Vacío = sin atajo.",
+    '&Help':
+        '&Ayuda',
+    '(asks for your password once)':
+        '(pide tu contraseña una sola vez)',
+    '(default)':
+        '(predeterminado)',
+    'About {app}':
+        'Acerca de {app}',
+    'About {app}…':
+        'Acerca de {app}…',
+    'Asking for the administrator password…':
+        'Pidiendo la contraseña de administrador…',
+    'Can be fixed automatically: {items}':
+        'Se puede arreglar automáticamente: {items}',
+    'Copy details':
+        'Copiar detalles',
+    'Data and models':
+        'Datos y modelos',
+    'Delete':
+        'Borrar',
+    'Delete the prompt «{name}»?':
+        '¿Borrar el prompt «{name}»?',
+    'Details for bug reports:':
+        'Detalles para reportar errores:',
+    'Done.':
+        'Listo.',
+    'Fix everything':
+        'Arreglar todo',
+    'Fixing…':
+        'Arreglando…',
+    'License: {license}':
+        'Licencia: {license}',
+    'Local dictation and meeting transcription with Whisper on your NPU, GPU or CPU, and summaries with the LLM you choose. Your audio never leaves this computer.':
+        'Dictado y transcripción de reuniones locales con Whisper en tu NPU, GPU o CPU, y resúmenes con el LLM que elijas. Tu audio nunca sale de esta computadora.',
+    'Log out and back in to finish (tray icon).':
+        'Cierra sesión y vuelve a entrar para terminar (icono de bandeja).',
+    'Meeting minutes':
+        'Minuta de reunión',
+    'Name':
+        'Nombre',
+    'Name (for example: Action items, Interview notes)':
+        'Nombre (por ejemplo: Pendientes, Notas de entrevista)',
+    'New prompt':
+        'Nuevo prompt',
+    'New…':
+        'Nuevo…',
+    'Prompt':
+        'Prompt',
+    'Prompts':
+        'Prompts',
+    'Releases and updates':
+        'Versiones y actualizaciones',
+    'Rename prompt':
+        'Renombrar prompt',
+    'Rename…':
+        'Renombrar…',
+    'Report a problem':
+        'Reportar un problema',
+    'Settings':
+        'Configuración',
+    'Some fixes failed.':
+        'Algunos arreglos fallaron.',
+    'Source code':
+        'Código fuente',
+    'The administrator step failed: {error}':
+        'Falló el paso de administrador: {error}',
+    'The prompt is sent on stdin, as an argument with {prompt}, or as a file to read with {prompt_file}; {model} is replaced by the chosen model.':
+        'El prompt se envía por stdin, como argumento con {prompt}, o como archivo a leer con {prompt_file}; {model} se reemplaza por el modelo elegido.',
+    'The transcript is too long for {cmd}, which takes the prompt as an argument. Use a CLI that reads it from stdin (Claude Code, Gemini CLI, Codex…).':
+        'La transcripción es demasiado larga para {cmd}, que recibe el prompt como argumento. Usa un CLI que lo lea por stdin (Claude Code, Gemini CLI, Codex…).',
+    'Use {{transcript}} where the transcript goes (otherwise it is added at the end). Saved to {path}':
+        'Usa {{transcript}} donde va la transcripción (si no, se agrega al final). Se guarda en {path}',
+    'Version for transcripts in':
+        'Versión para transcripciones en',
+    'Version {version}':
+        'Versión {version}',
+    'What the LLM does with the transcript. Edit or add prompts in Preferences → Prompts.':
+        'Qué hace el LLM con la transcripción. Edita o agrega prompts en Preferencias → Prompts.',
+    'cancelled':
+        'cancelado',
+    '{cmd} is a .cmd script: the prompt cannot be passed safely as an argument on Windows.':
+        '{cmd} es un script .cmd: en Windows el prompt no se puede pasar como argumento de forma segura.',
+    'Change it in Preferences → System.': 'Cámbialo en Preferencias → Sistema.',
+    'Dictate into the focused application': 'Dictar en la aplicación con foco',
+    'Global shortcut: {key}.': 'Atajo global: {key}.',
+    'No global shortcut is set.': 'No hay atajo global configurado.',
+    'Transcribe the meeting or system audio': 'Transcribir la reunión o el audio del sistema',
+    'no shortcut': 'sin atajo',
+    # --- speech engine: server or API
+    'A Whisper server shared with other apps, or a cloud service.': 'Un servidor Whisper compartido con otras apps, o un servicio en la nube.',
+    'API key': 'API key',
+    'Copied ✔': 'Copiado ✔',
+    'Copies a question to paste into any AI assistant: which cloud services offer this, their models, prices and limits.': 'Copia una pregunta para pegarla en cualquier asistente de IA: qué servicios en la nube lo ofrecen, sus modelos, precios y límites.',
+    'Copy prompt': 'Copiar prompt',
+    'Could not connect to {url}': 'No se pudo conectar a {url}',
+    'Custom': 'Personalizado',
+    'If the server fails, use local Whisper': 'Si el servidor falla, usar Whisper local',
+    'Local STT server': 'Servidor STT local',
+    'Local Whisper': 'Whisper local',
+    'Local server (this machine)': 'Servidor local (este equipo)',
+    'Local, in this app (recommended)': 'Local, en esta app (recomendado)',
+    'Read from {env}: {state}': 'Se lee de {env}: {state}',
+    'Sending one second of silence…': 'Enviando un segundo de silencio…',
+    'Server or API': 'Servidor o API',
+    'Speech-to-text engine': 'Motor de voz a texto',
+    'Test connection': 'Probar conexión',
+    'The service answered {code}: {body}': 'El servicio respondió {code}: {body}',
+    'The service did not answer in time': 'El servicio no respondió a tiempo',
+    'Transcription runs on the service at {url}. A local model is optional: it is only used when that service fails.': 'La transcripción se hace en el servicio de {url}. Un modelo local es opcional: solo se usa si ese servicio falla.',
+    'URL': 'URL',
+    'Using a speech server': 'Usando un servidor de voz',
+    'Which service to use? Ask your assistant:': '¿Qué servicio usar? Pregúntale a tu asistente:',
+    "Whisper runs on this machine's NPU, GPU or CPU. The audio never leaves it.": 'Whisper corre en la NPU, GPU o CPU de este equipo. El audio no sale de él.',
+    'With an API, the audio of your dictations and meetings is sent to that provider.': 'Con una API, el audio de tus dictados y reuniones se envía a ese proveedor.',
+    'as the server decides': 'el que decida el servidor',
+    'found': 'encontrada',
+    'not needed': 'no hace falta',
+    'not set': 'no definida',
+    'the key, or the variable that holds it ({env})': 'la clave, o la variable que la contiene ({env})',
+    '✔ It works · answered in {ms} ms': '✔ Funciona · respondió en {ms} ms',
 })

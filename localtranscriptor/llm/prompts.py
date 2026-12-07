@@ -1,7 +1,16 @@
-"""Prompt templates (English and Spanish) and LLM answer post-processing."""
+"""LLM prompts and answer post-processing.
+
+The built-in prompt (id ``summary``) writes meeting minutes and has an English and a
+Spanish version, each editable (``prompts/summary.<lang>.md``). The user can add any
+number of their own prompts (``prompts/custom.json``: id, name, text); the window's
+*Summary with LLM* panel picks which one to run.
+"""
 from __future__ import annotations
 
+import json
 import re
+import uuid
+from dataclasses import dataclass
 
 from ..config import PROMPTS_DIR
 
@@ -65,7 +74,62 @@ TRANSCRIPCIÓN:
 """
 
 DEFAULTS = {"summary": {"en": SUMMARY_EN, "es": SUMMARY_ES}}
+BUILTIN = "summary"
 _TRANSCRIPT_HEADER = {"en": "TRANSCRIPT", "es": "TRANSCRIPCIÓN"}
+
+NEW_PROMPT_EN = """Read this automatic transcript and write a short summary in Markdown, in the same language \
+as the transcript. Fix obvious transcription errors in names and technical terms.
+
+TRANSCRIPT:
+{transcript}
+"""
+NEW_PROMPT_ES = """Lee esta transcripción automática y escribe un resumen breve en Markdown, en el mismo idioma \
+de la transcripción. Corrige errores evidentes de transcripción en nombres y términos técnicos.
+
+TRANSCRIPCIÓN:
+{transcript}
+"""
+
+
+@dataclass
+class PromptInfo:
+    id: str
+    name: str
+    builtin: bool = False
+
+
+def _custom_file():
+    return PROMPTS_DIR / "custom.json"
+
+
+def load_custom() -> list[dict]:
+    """[{"id", "name", "text"}] in the user's order."""
+    try:
+        data = json.loads(_custom_file().read_text(encoding="utf-8"))
+        return [d for d in data if isinstance(d, dict) and d.get("id") and "text" in d]
+    except (OSError, ValueError):
+        return []
+
+
+def save_custom(items: list[dict]) -> None:
+    PROMPTS_DIR.mkdir(parents=True, exist_ok=True)
+    clean = [{"id": d["id"], "name": d.get("name") or d["id"], "text": d["text"]} for d in items]
+    _custom_file().write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def new_prompt_id() -> str:
+    return "p-" + uuid.uuid4().hex[:8]
+
+
+def builtin_name() -> str:
+    from ..i18n import tr as _
+
+    return _("Meeting minutes")
+
+
+def list_prompts() -> list[PromptInfo]:
+    return [PromptInfo(BUILTIN, builtin_name(), True)] + [PromptInfo(d["id"], d.get("name") or d["id"])
+                                                          for d in load_custom()]
 
 
 def prompt_file(name: str, lang: str):
@@ -77,7 +141,15 @@ def default_prompt(name: str, lang: str) -> str:
 
 
 def raw_prompt(name: str, lang: str) -> str:
-    """The user's template from ~/.config/local-transcriptor/prompts/<name>.<lang>.md or the default."""
+    """Template text: a custom prompt, or the built-in one (user's edited copy or the default).
+
+    An unknown id (a deleted prompt still selected) falls back to the built-in prompt.
+    """
+    if name != BUILTIN:
+        for d in load_custom():
+            if d["id"] == name:
+                return d["text"]
+        name = BUILTIN
     p = prompt_file(name, lang)
     return p.read_text(encoding="utf-8") if p.exists() else default_prompt(name, lang)
 
