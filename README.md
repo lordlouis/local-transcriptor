@@ -53,7 +53,7 @@ buttons detect backends or list models again.
 Download the `.deb` from [Releases](https://github.com/lordlouis/local-transcriptor/releases) and run:
 
 ```bash
-sudo apt install ./local-transcriptor_0.1.2_amd64.deb
+sudo apt install ./local-transcriptor_0.1.3_amd64.deb
 ```
 
 The package installs the app in `/opt/local-transcriptor`. It then creates the app's

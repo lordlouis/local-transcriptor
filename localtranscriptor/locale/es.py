@@ -362,3 +362,14 @@ ES.update({
         '{model} gastó todo su límite de tokens razonando y no escribió respuesta. Baja su esfuerzo de '
         'razonamiento (request_params, p. ej. "reasoning_effort": "low") o elige otro modelo.',
 })
+
+# Setup wizard opened from the menu
+ES.update({
+    "Speech model": "Modelo de voz",
+    "Choose the Whisper model this app loads.": "Elige el modelo Whisper que carga la app.",
+    "Using the shared speech service": "Usando el servicio de voz compartido",
+    "Transcription runs on the service at {url}. A local model is optional: it is only used when that "
+    "service is not running.":
+        "La transcripción corre en el servicio de {url}. El modelo local es opcional: sólo se usa cuando ese "
+        "servicio no está activo.",
+})

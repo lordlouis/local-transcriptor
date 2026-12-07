@@ -53,7 +53,7 @@ En la ventana principal cambias sistema, proveedor y modelo cuando quieras. Los 
 Descarga el `.deb` de [Releases](https://github.com/lordlouis/local-transcriptor/releases) y ejecuta:
 
 ```bash
-sudo apt install ./local-transcriptor_0.1.2_amd64.deb
+sudo apt install ./local-transcriptor_0.1.3_amd64.deb
 ```
 
 El paquete instala la app en `/opt/local-transcriptor`. Después crea su entorno Python

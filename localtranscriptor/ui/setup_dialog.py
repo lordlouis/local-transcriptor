@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, desktop, models
 from ..config import AppConfig
 from ..doctor import FAIL, OK, WARN, run_checks
+from ..stt.engines import RemoteWhisper
 from ..i18n import LANGUAGES, language, set_language, tr as _
 
 COLORS = {OK: "#2ecc71", WARN: "#f39c12", FAIL: "#e74c3c"}
@@ -115,13 +116,24 @@ class SetupDialog(QDialog):
         self.cfg = cfg
         self._cancel = False
         self._thread = None
+        # Changes to the model are only kept if the user presses Finish.
+        self._orig_model = (cfg.stt.model_id, cfg.stt.model_path)
+        self._shared_stt = cfg.stt.backend != "local" and RemoteWhisper.is_alive(cfg.stt.remote_url)
         self.setWindowTitle(_("Set up {app}", app=APP_NAME))
         self.resize(880, 760)
         lay = QVBoxLayout(self)
-        intro = QLabel(("<h2>" + _("Welcome to {app}", app=APP_NAME) + "</h2>" +
-                        _("Let's check this machine and download what is needed.")) if first_run else
-                       ("<h3>" + _("The speech model is missing") + "</h3>" +
-                        _("Download it or choose an existing one.")))
+        if first_run:
+            text = ("<h2>" + _("Welcome to {app}", app=APP_NAME) + "</h2>" +
+                    _("Let's check this machine and download what is needed."))
+        elif models.whisper_ready(cfg):
+            text = "<h3>" + _("Speech model") + "</h3>" + _("Choose the Whisper model this app loads.")
+        elif self._shared_stt:
+            text = ("<h3>" + _("Using the shared speech service") + "</h3>" +
+                    _("Transcription runs on the service at {url}. A local model is optional: it is only "
+                      "used when that service is not running.", url=cfg.stt.remote_url))
+        else:
+            text = "<h3>" + _("The speech model is missing") + "</h3>" + _("Download it or choose an existing one.")
+        intro = QLabel(text)
         intro.setWordWrap(True)
         top = QHBoxLayout()
         top.addWidget(intro, 1)
@@ -146,11 +158,15 @@ class SetupDialog(QDialog):
         self.cb_model = QComboBox()
         for m in models.WHISPER_MODELS:
             self.cb_model.addItem(f"{m.description}  ·  {m.size_mb} MB", ("id", m.id))
-        for p in models.find_existing_models([str(cfg.models_path)]):
-            self.cb_model.addItem(_("Use existing: {path}", path=p), ("path", str(p)))
+        found = [str(p) for p in models.find_existing_models([str(cfg.models_path)])]
+        if cfg.stt.model_path and cfg.stt.model_path not in found:
+            found.insert(0, cfg.stt.model_path)  # always offer the folder already configured
+        for p in found:
+            self.cb_model.addItem(_("Use existing: {path}", path=p), ("path", p))
         cur = ("path", cfg.stt.model_path) if cfg.stt.model_path else ("id", cfg.stt.model_id)
-        idx = self.cb_model.findData(cur)
-        self.cb_model.setCurrentIndex(max(0, idx))
+        # findData() does not match tuples (Qt stores them as lists), so compare by hand
+        idx = next((i for i in range(self.cb_model.count()) if tuple(self.cb_model.itemData(i)) == cur), 0)
+        self.cb_model.setCurrentIndex(idx)
         self.lbl_model = QLabel()
         self.bar = QProgressBar()
         self.bar.setVisible(False)
@@ -236,7 +252,7 @@ class SetupDialog(QDialog):
         self.lbl_model.setText(_("✔ Ready at {path}", path=models.whisper_path(self.cfg)) if ready
                                else _("Will be saved to {path}", path=models.whisper_path(self.cfg)))
         self.btn_dl.setEnabled(not ready)
-        self.bb.button(QDialogButtonBox.Ok).setEnabled(ready or self.cfg.stt.backend == "remote")
+        self.bb.button(QDialogButtonBox.Ok).setEnabled(ready or self.cfg.stt.backend == "remote" or self._shared_stt)
 
     def _download(self) -> None:
         self._apply_model_choice()
@@ -291,4 +307,5 @@ class SetupDialog(QDialog):
 
     def reject(self) -> None:
         self._cancel = True
+        self.cfg.stt.model_id, self.cfg.stt.model_path = self._orig_model
         super().reject()
