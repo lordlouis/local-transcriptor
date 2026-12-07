@@ -65,3 +65,14 @@ def test_package_names_per_distro():
     assert distro.install_script(["notify"], pm="zypper") == "zypper --non-interactive install libnotify-tools"
     assert distro.install_script(["notify"], pm="") == ""
     assert set(distro.DETECT_ORDER) == set(distro.MANAGERS)
+
+
+def test_shortcut_labels(monkeypatch):
+    from localtranscriptor import platforms
+
+    monkeypatch.setattr(platforms, "IS_MAC", False)
+    monkeypatch.setattr(platforms, "IS_WINDOWS", False)
+    assert platforms.shortcut_label("<Super><Alt>d") == "Super+Alt+D"
+    assert platforms.shortcut_label("<Control><Alt>space") == "Ctrl+Alt+Space"
+    assert platforms.shortcut_label("<Shift>Page_Up") == "Shift+PgUp"
+    assert platforms.shortcut_label("F9") == "F9"

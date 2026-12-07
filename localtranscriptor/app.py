@@ -86,6 +86,7 @@ def run(argv: list[str]) -> int:
             win.llm.reload_prompts()
             if getattr(win, "on_shortcuts_changed", None):
                 win.on_shortcuts_changed()
+            win.refresh_shortcuts()
             ctl.mic.source = cfg.audio.mic_source
             ctl.mic.refresh(force=True)
             for m in (win.m_mic, win.m_sys):
@@ -117,6 +118,7 @@ def run(argv: list[str]) -> int:
             ctl.reload_stt()
             if getattr(win, "on_shortcuts_changed", None):
                 win.on_shortcuts_changed()
+            win.refresh_shortcuts()
 
     win.on_doctor = lambda: DoctorDialog(cfg, win).exec()
     win.on_setup = lambda: open_setup(False)

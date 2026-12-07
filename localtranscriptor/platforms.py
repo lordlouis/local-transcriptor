@@ -72,4 +72,11 @@ def shortcut_label(binding: str) -> str:
     for k, v in names.items():
         out = out.replace(k, v)
     head, _sep, key = out.rpartition("+")
-    return f"{head}+{key.upper()}" if head else key.upper()
+    key = _KEY_NAMES.get(key, key.upper() if len(key) == 1 else key[:1].upper() + key[1:].replace("_", " "))
+    return f"{head}+{key}" if head else key
+
+
+# GDK key names -> what keyboards print on the key
+_KEY_NAMES = {"space": "Space", "Return": "Enter", "KP_Enter": "Enter", "Escape": "Esc", "BackSpace": "Backspace",
+              "Delete": "Del", "Insert": "Ins", "Page_Up": "PgUp", "Page_Down": "PgDn", "Print": "PrtSc",
+              "Tab": "Tab", "Home": "Home", "End": "End"}

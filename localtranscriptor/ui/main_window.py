@@ -11,10 +11,11 @@ from PySide6.QtWidgets import (
     QToolButton, QVBoxLayout, QWidget,
 )
 
-from .. import APP_NAME
+from .. import APP_NAME, desktop
 from ..controller import DICTATION, IDLE, MEETING, PROCESSING, Controller
 from ..hardware import detect
 from ..i18n import tr as _
+from ..platforms import shortcut_label
 from ..transcript import CONTENT, Segment, Transcript
 from .icons import state_icon
 from .llm_panel import LLMPanel
@@ -45,8 +46,9 @@ class MainWindow(QMainWindow):
 
         bar = QHBoxLayout()
         self.btn_dict = QPushButton()
-        self.btn_dict.setToolTip(_("Dictate into the focused application (also with the global shortcut)"))
         self.btn_meet = QPushButton()
+        self._keys = {"dictate": "", "meeting": ""}  # global shortcut labels, see refresh_shortcuts()
+        self._mode = IDLE
         self.chk_mic = QCheckBox(_("Include my microphone"))
         self.chk_mic.setChecked(True)
         for b in (self.btn_dict, self.btn_meet):
@@ -206,10 +208,36 @@ class MainWindow(QMainWindow):
             self.view.setHtml("".join(self._seg_html(s) for s in tr.segments))
             self.view.moveCursor(QTextCursor.End)
 
+    def refresh_shortcuts(self) -> None:
+        """Show the configured global shortcuts on the buttons (also after GNOME Settings changed them)."""
+        for action in self._keys:
+            try:
+                binding = desktop.get_shortcut(action)
+            except Exception:  # noqa: BLE001 - gsettings missing or slow: just show no shortcut
+                binding = ""
+            self._keys[action] = shortcut_label(binding) if binding else ""
+        where = _("Change it in Preferences → System.")
+        for btn, action, what in ((self.btn_dict, "dictate", _("Dictate into the focused application")),
+                                  (self.btn_meet, "meeting", _("Transcribe the meeting or system audio"))):
+            key = self._keys[action]
+            btn.setToolTip(f"{what}. " + (_("Global shortcut: {key}.", key=key) if key else
+                                          _("No global shortcut is set.")) + " " + where)
+        self._on_mode(self._mode)
+
+    def _button_text(self, icon: str, text: str, action: str) -> str:
+        return f"{icon} {text}   ·   {self._keys[action] or _('no shortcut')}"
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.refresh_shortcuts()
+        super().showEvent(event)
+
     def _on_mode(self, mode: str) -> None:
+        self._mode = mode
         self.setWindowIcon(state_icon(mode))
-        self.btn_dict.setText("■ " + _("Stop dictation") if mode == DICTATION else "🎙 " + _("Dictate"))
-        self.btn_meet.setText("■ " + _("Stop meeting") if mode == MEETING else "🖥 " + _("Transcribe meeting / system"))
+        self.btn_dict.setText(self._button_text("■", _("Stop dictation"), "dictate") if mode == DICTATION
+                              else self._button_text("🎙", _("Dictate"), "dictate"))
+        self.btn_meet.setText(self._button_text("■", _("Stop meeting"), "meeting") if mode == MEETING
+                              else self._button_text("🖥", _("Transcribe meeting / system"), "meeting"))
         self.btn_dict.setEnabled(mode in (IDLE, DICTATION))
         self.btn_meet.setEnabled(mode in (IDLE, MEETING))
         self.chk_mic.setEnabled(mode == IDLE)

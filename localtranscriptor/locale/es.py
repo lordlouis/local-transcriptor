@@ -217,8 +217,6 @@ ES.update({
     "Detecting installed LLMs…": "Detectando los LLM instalados…",
     "No LLM found": "No se encontró ningún LLM",
     "Local transcription": "Transcripción local",
-    "Dictate into the focused application (also with the global shortcut)":
-        "Dictado a la aplicación con foco (también con el atajo global)",
     "Include my microphone": "Incluir mi micrófono",
     "Engine: loading…": "Motor: cargando…",
     "Microphone": "Micrófono",
@@ -480,4 +478,10 @@ ES.update({
         'cancelado',
     '{cmd} is a .cmd script: the prompt cannot be passed safely as an argument on Windows.':
         '{cmd} es un script .cmd: en Windows el prompt no se puede pasar como argumento de forma segura.',
+    'Change it in Preferences → System.': 'Cámbialo en Preferencias → Sistema.',
+    'Dictate into the focused application': 'Dictar en la aplicación con foco',
+    'Global shortcut: {key}.': 'Atajo global: {key}.',
+    'No global shortcut is set.': 'No hay atajo global configurado.',
+    'Transcribe the meeting or system audio': 'Transcribir la reunión o el audio del sistema',
+    'no shortcut': 'sin atajo',
 })
