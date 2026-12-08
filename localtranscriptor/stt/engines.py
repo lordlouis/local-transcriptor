@@ -10,10 +10,14 @@ one request at a time.
 """
 from __future__ import annotations
 
+import hashlib
 import platform
+import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import httpx
 import numpy as np
@@ -50,8 +54,59 @@ def _device_properties(device: str) -> dict:
     return {}
 
 
+def compile_cache_dir() -> Path:
+    from ..config import DATA_DIR
+
+    return DATA_DIR / "openvino-cache"
+
+
+def _cache_marker(model_path: str, device: str) -> Path:
+    """One file per model, device and OpenVINO version: the compiled model is in the cache."""
+    import openvino
+
+    xml = Path(model_path) / "openvino_encoder_model.xml"
+    stamp = xml.stat().st_mtime_ns if xml.exists() else 0
+    key = hashlib.sha1(f"{Path(model_path).resolve()}|{stamp}|{device}|{openvino.__version__}".encode()).hexdigest()
+    return compile_cache_dir() / f"{key[:16]}.ready"
+
+
+_COMPILE = (
+    "import sys, openvino_genai as g; "
+    "g.WhisperPipeline(sys.argv[1], device=sys.argv[2], CACHE_DIR=sys.argv[3])"
+)
+
+
+def _precompile(model_path: str, device: str, on_status=None) -> None:
+    """Compile the model for the NPU/GPU in a child process, filling the compile cache.
+
+    The compile takes about two minutes on the NPU and OpenVINO holds Python's GIL
+    meanwhile: done in this process, the window would freeze. Once cached, loading
+    takes about two seconds.
+    """
+    marker = _cache_marker(model_path, device)
+    if marker.exists():
+        return
+    if on_status:
+        on_status(_("Preparing Whisper for the {device} (only the first time, about 2 minutes)…", device=device))
+    cache = compile_cache_dir()
+    cache.mkdir(parents=True, exist_ok=True)
+    # Compiling needs no window: plain python, also on Windows (pythonw has no console to flash).
+    r = subprocess.run([sys.executable, "-c", _COMPILE, model_path, device, str(cache)],
+                       capture_output=True, text=True, timeout=900, **_no_window())
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip()
+                           else f"exit {r.returncode}")
+    marker.write_text(model_path)
+
+
+def _no_window() -> dict:
+    if sys.platform == "win32":
+        return {"creationflags": subprocess.CREATE_NO_WINDOW}
+    return {}
+
+
 class OpenVINOWhisper(STTEngine):
-    def __init__(self, model_path: str, device: str = "AUTO", language: str = "es"):
+    def __init__(self, model_path: str, device: str = "AUTO", language: str = "es", on_status=None):
         import openvino_genai as ov_genai
 
         hw = detect()
@@ -63,7 +118,12 @@ class OpenVINOWhisper(STTEngine):
         for dev in candidates:
             try:
                 t0 = time.time()
-                self.pipe = ov_genai.WhisperPipeline(model_path, device=dev, **_device_properties(dev))
+                if dev in ("NPU", "GPU"):
+                    _precompile(model_path, dev, on_status)
+                    if on_status:
+                        on_status(_("Loading speech engine…"))
+                self.pipe = ov_genai.WhisperPipeline(model_path, device=dev, CACHE_DIR=str(compile_cache_dir()),
+                                                     **_device_properties(dev))
                 self.device = dev
                 self.load_seconds = time.time() - t0
                 break
@@ -211,7 +271,7 @@ class ModelMissing(FileNotFoundError):
     """The Whisper model is not downloaded (the UI offers to download it)."""
 
 
-def create_engine(app_cfg: AppConfig) -> STTEngine:
+def create_engine(app_cfg: AppConfig, on_status=None) -> STTEngine:
     from ..models import whisper_path, whisper_ready
     from . import remote
 
@@ -220,7 +280,7 @@ def create_engine(app_cfg: AppConfig) -> STTEngine:
     def local() -> STTEngine:
         if not whisper_ready(app_cfg):
             raise ModelMissing(str(whisper_path(app_cfg)))
-        return OpenVINOWhisper(str(whisper_path(app_cfg)), cfg.device, cfg.language)
+        return OpenVINOWhisper(str(whisper_path(app_cfg)), cfg.device, cfg.language, on_status)
 
     if cfg.backend == "remote":
         p = remote.provider(cfg.remote_provider)

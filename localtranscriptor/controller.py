@@ -78,7 +78,7 @@ class Controller(QObject):
     def _load_stt(self) -> None:
         self.status.emit(_("Loading speech engine…"))
         try:
-            self.stt = create_engine(self.cfg)
+            self.stt = create_engine(self.cfg, self.status.emit)
             self.stt_ready.emit(self.stt.name, self.stt.device)
             self.status.emit(_("Ready · {engine}", engine=self.stt.name))
         except ModelMissing as exc:
