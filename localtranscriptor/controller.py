@@ -31,6 +31,7 @@ IDLE, DICTATION, MEETING, PROCESSING = "idle", "dictation", "meeting", "processi
 
 
 class Controller(QObject):
+    stt_loading = Signal()
     stt_ready = Signal(str, str)  # name, device
     stt_error = Signal(str)
     model_missing = Signal(str)  # expected model path
@@ -76,6 +77,7 @@ class Controller(QObject):
         threading.Thread(target=self._load_stt, name="stt-load", daemon=True).start()
 
     def _load_stt(self) -> None:
+        self.stt_loading.emit()
         self.status.emit(_("Loading speech engine…"))
         try:
             self.stt = create_engine(self.cfg, self.status.emit)

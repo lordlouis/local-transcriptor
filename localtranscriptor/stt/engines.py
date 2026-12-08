@@ -10,10 +10,10 @@ one request at a time.
 """
 from __future__ import annotations
 
-import hashlib
 import platform
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -60,16 +60,6 @@ def compile_cache_dir() -> Path:
     return DATA_DIR / "openvino-cache"
 
 
-def _cache_marker(model_path: str, device: str) -> Path:
-    """One file per model, device and OpenVINO version: the compiled model is in the cache."""
-    import openvino
-
-    xml = Path(model_path) / "openvino_encoder_model.xml"
-    stamp = xml.stat().st_mtime_ns if xml.exists() else 0
-    key = hashlib.sha1(f"{Path(model_path).resolve()}|{stamp}|{device}|{openvino.__version__}".encode()).hexdigest()
-    return compile_cache_dir() / f"{key[:16]}.ready"
-
-
 _COMPILE = (
     "import sys, openvino_genai as g; "
     "g.WhisperPipeline(sys.argv[1], device=sys.argv[2], CACHE_DIR=sys.argv[3])"
@@ -77,26 +67,37 @@ _COMPILE = (
 
 
 def _precompile(model_path: str, device: str, on_status=None) -> None:
-    """Compile the model for the NPU/GPU in a child process, filling the compile cache.
+    """Load the model for the NPU/GPU once in a child process, filling the compile cache.
 
-    The compile takes about two minutes on the NPU and OpenVINO holds Python's GIL
-    meanwhile: done in this process, the window would freeze. Once cached, loading
-    takes about two seconds.
+    Compiling takes about two minutes on the NPU and OpenVINO holds Python's GIL the
+    whole time: done in this process, the window would freeze. The child takes ~3 s
+    when the cache is valid and compiles when it is not (new model, driver or
+    OpenVINO), so this process then always loads from the cache (~2 s).
     """
-    marker = _cache_marker(model_path, device)
-    if marker.exists():
-        return
-    if on_status:
-        on_status(_("Preparing Whisper for the {device} (only the first time, about 2 minutes)…", device=device))
     cache = compile_cache_dir()
     cache.mkdir(parents=True, exist_ok=True)
-    # Compiling needs no window: plain python, also on Windows (pythonw has no console to flash).
-    r = subprocess.run([sys.executable, "-c", _COMPILE, model_path, device, str(cache)],
-                       capture_output=True, text=True, timeout=900, **_no_window())
-    if r.returncode != 0:
-        raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip()
-                           else f"exit {r.returncode}")
-    marker.write_text(model_path)
+    with tempfile.TemporaryFile("w+") as err:
+        # Plain python, also on Windows: compiling needs no window.
+        proc = subprocess.Popen([sys.executable, "-c", _COMPILE, model_path, device, str(cache)],
+                                stdout=subprocess.DEVNULL, stderr=err, text=True, **_no_window())
+        t0 = time.time()
+        while True:
+            try:
+                proc.wait(timeout=1)
+                break
+            except subprocess.TimeoutExpired:
+                elapsed = int(time.time() - t0)
+                if elapsed > 900:
+                    proc.kill()
+                    raise RuntimeError(_("Preparing Whisper for the {device} took too long", device=device))
+                if on_status and elapsed >= 5:  # a cache hit ends before this
+                    on_status(_("Preparing Whisper for the {device}: about 2 minutes, only after installing "
+                                "or updating · {elapsed}", device=device,
+                                elapsed=f"{elapsed // 60}:{elapsed % 60:02d}"))
+        if proc.returncode != 0:
+            err.seek(0)
+            lines = err.read().strip().splitlines()
+            raise RuntimeError(lines[-1] if lines else f"exit {proc.returncode}")
 
 
 def _no_window() -> dict:

@@ -505,6 +505,7 @@ ES.update({
     'not set': 'no definida',
     'the key, or the variable that holds it ({env})': 'la clave, o la variable que la contiene ({env})',
     '✔ It works · answered in {ms} ms': '✔ Funciona · respondió en {ms} ms',
-    "Preparing Whisper for the {device} (only the first time, about 2 minutes)…":
-        "Preparando Whisper para la {device} (solo la primera vez, unos 2 minutos)…",
+    "Preparing Whisper for the {device}: about 2 minutes, only after installing or updating · {elapsed}":
+        "Preparando Whisper para la {device}: unos 2 minutos, solo tras instalar o actualizar · {elapsed}",
+    "Preparing Whisper for the {device} took too long": "Preparar Whisper para la {device} tardó demasiado",
 })
