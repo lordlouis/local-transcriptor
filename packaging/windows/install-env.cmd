@@ -29,7 +29,7 @@ exit /b 0
 
 :fail
 echo.
-echo ERROR: the environment could not be created (no internet connection?).
+echo ERROR: the environment could not be created (see the message above).
 echo Run "%APP%\install-env.cmd" again to retry.
 if /i not "%~1"=="--quiet" pause
 exit /b 1

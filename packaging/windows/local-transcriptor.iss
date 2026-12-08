@@ -38,8 +38,8 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 [CustomMessages]
 en.Downloading=Downloading Python and the dependencies (~450 MB). This takes a few minutes…
 es.Downloading=Descargando Python y las dependencias (~450 MB). Tarda unos minutos…
-en.EnvFailed=The Python environment could not be created (no internet connection?).%n%nRun "install-env.cmd" in the installation folder to retry.
-es.EnvFailed=No se pudo crear el entorno de Python (¿sin conexión a internet?).%n%nEjecuta "install-env.cmd" en la carpeta de instalación para reintentar.
+en.EnvFailed=The Python environment could not be created (the console window shows the reason).%n%nRun "install-env.cmd" in the installation folder to retry.
+es.EnvFailed=No se pudo crear el entorno de Python (la ventana de consola muestra el motivo).%n%nEjecuta "install-env.cmd" en la carpeta de instalación para reintentar.
 en.Diagnostics=Local Transcriptor diagnostics
 es.Diagnostics=Diagnóstico de Local Transcriptor
 
@@ -91,8 +91,11 @@ begin
     Params := '';
     if WizardSilent then
       Params := '--quiet';
-    // Visible console: pip-style progress of the ~450 MB download
-    if not Exec(ExpandConstant('{cmd}'), '/c ""' + ExpandConstant('{app}\install-env.cmd') + '" ' + Params + '"',
+    // Visible console: pip-style progress of the ~450 MB download.
+    // As the original user: plain Exec() children inherit Setup's RedirectionGuard
+    // (Inno Setup 6.7+), which blocks the junction uv creates for the Python minor
+    // version ("untrusted mount point", os error 448). Per-user install: same user.
+    if not ExecAsOriginalUser(ExpandConstant('{cmd}'), '/c ""' + ExpandConstant('{app}\install-env.cmd') + '" ' + Params + '"',
                 ExpandConstant('{app}'),
                 SW_SHOWNORMAL, ewWaitUntilTerminated, Code) or (Code <> 0) then
     begin
