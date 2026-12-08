@@ -9,6 +9,8 @@ passes. Developer-facing, so its output is not translated.
 """
 from __future__ import annotations
 
+import locale
+
 import os
 import sys
 import time
@@ -69,6 +71,7 @@ def run(args) -> int:
         from .ui.main_window import MainWindow
 
         app = QApplication.instance() or QApplication([])
+        locale.setlocale(locale.LC_NUMERIC, "C")  # as app.py does
         win = MainWindow(Controller(AppConfig()), lambda: None)
         win.show()
         app.processEvents()

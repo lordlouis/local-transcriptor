@@ -7,7 +7,7 @@ import subprocess
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence, QTextCursor
 from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton, QSplitter, QTextBrowser,
+    QCheckBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton, QSplitter, QTextBrowser,
     QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -123,6 +123,13 @@ class MainWindow(QMainWindow):
         lbl_hw = QLabel(_("Accelerators: {devices}", devices=devs or "CPU"))
         lbl_hw.setToolTip(hw.summary())
         self.statusBar().addPermanentWidget(lbl_hw)
+        # Busy bar while the speech engine loads (the first NPU compile takes ~2 minutes)
+        self.load_bar = QProgressBar()
+        self.load_bar.setRange(0, 0)
+        self.load_bar.setMaximumWidth(140)
+        self.load_bar.setMaximumHeight(14)
+        self.load_bar.setTextVisible(False)
+        self.statusBar().addPermanentWidget(self.load_bar)
 
         m = self.menuBar().addMenu(_("&File"))
         a_open = QAction(_("Open transcript to summarize…"), self, shortcut=QKeySequence.Open)
@@ -163,7 +170,10 @@ class MainWindow(QMainWindow):
         self.btn_clear.clicked.connect(self.view.clear)
         self.btn_copy.clicked.connect(lambda: self._copy(self.view.toPlainText()))
 
+        c.stt_loading.connect(lambda: (self.load_bar.show(), self.lbl_engine.setText(_("Engine: loading…"))))
         c.stt_ready.connect(lambda n, d: self.lbl_engine.setText(_("Engine: {name}", name=n)))
+        for sig in (c.stt_ready, c.stt_error, c.model_missing):
+            sig.connect(lambda *_a: self.load_bar.hide())
         c.stt_error.connect(lambda e: (self.lbl_engine.setText(_("Engine: error")),
                                        QMessageBox.warning(self, _("Speech engine"), e)))
         c.mic_state.connect(self.mic_ind.set_state)

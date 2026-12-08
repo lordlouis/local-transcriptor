@@ -1,6 +1,7 @@
 """Desktop application startup."""
 from __future__ import annotations
 
+import locale
 import shutil
 import signal
 import subprocess
@@ -64,6 +65,10 @@ def run(argv: list[str]) -> int:
     QApplication.setApplicationName(APP_NAME)
     QApplication.setDesktopFileName(APP_ID)
     app = QApplication(argv)
+    # Qt switches the C locale to the user's (es_ES: decimal comma). OpenVINO's compile
+    # cache key depends on it, so Whisper compiled in a plain process would not be
+    # reused here and the NPU compile (~2 min, holding the GIL) would freeze the window.
+    locale.setlocale(locale.LC_NUMERIC, "C")
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(state_icon("idle"))
 
