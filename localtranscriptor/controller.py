@@ -135,6 +135,7 @@ class Controller(QObject):
         self._speaker_id = None
         self._llm: LLMClient | None = None
         self._summary_cancelled = False
+        self.summary_notes = ""  # extra instructions for the LLM, typed in the window
         self._file_cancel = False
         self.api = None  # server.TranscriptionServer while the endpoint is on
         self._stt_loaded = threading.Event()
@@ -734,7 +735,8 @@ class Controller(QObject):
             self.summary_started.emit(label)
             self._llm.on_thinking = lambda s: self.status.emit(
                 _("{model} is reasoning… {seconds} s", model=label, seconds=int(s)))
-            prompt = load_prompt(self.cfg.llm.prompt, tr.lang, self.cfg.vocabulary).format(transcript=tr.text())
+            prompt = load_prompt(self.cfg.llm.prompt, tr.lang, self.cfg.vocabulary,
+                                 self.summary_notes).format(transcript=tr.text())
             out = self._llm.complete(prompt, self.summary_chunk.emit)
             if not out.strip():
                 if self._summary_cancelled:

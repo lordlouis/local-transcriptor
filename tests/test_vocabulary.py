@@ -29,3 +29,13 @@ def test_llm_block_in_prompt():
 
     t = P.load_prompt(P.BUILTIN, "en", "OpenVINO: Intel toolkit").format(transcript="[00:00:00] [You] hi")
     assert "- OpenVINO: Intel toolkit" in t and t.index("OpenVINO") < t.index("[You] hi")
+
+
+def test_extra_instructions_go_before_the_transcript():
+    from localtranscriptor.llm.prompts import load_prompt
+
+    p = load_prompt("meeting", "es", "Kubernetes", "Reunión de ventas; enfócate en precios {sin llaves}")
+    text = p.format(transcript="TEXTO")
+    assert text.index("Kubernetes") < text.index("enfócate en precios {sin llaves}") < text.index("TEXTO")
+    assert "INDICACIONES ADICIONALES" in text
+    assert "INDICACIONES" not in load_prompt("meeting", "es", "", "  ").format(transcript="x")

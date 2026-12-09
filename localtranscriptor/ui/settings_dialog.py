@@ -161,7 +161,7 @@ class SettingsDialog(QDialog):
             "Write one per line, spelled exactly as you want it in the transcript.\n\n"
             "How it is used: together with each phrase of audio, {app} gives Whisper this list as text heard just "
             "before it. Whisper then prefers these spellings when it hears something that sounds alike, for example "
-            "«EBComm» instead of «Igicom», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations "
+            "«PostgreSQL» instead of «post gres cual», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations "
             "you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper and "
             "with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). On a computer with an NPU, "
             "the device AUTO runs Whisper on the integrated GPU while this list has words (the NPU cannot take "
@@ -172,7 +172,7 @@ class SettingsDialog(QDialog):
         vhint.setWordWrap(True)
         vl.addWidget(vhint)
         self.vocab = QPlainTextEdit(cfg.vocabulary)
-        self.vocab.setPlaceholderText("EBComm\nKubernetes\nOpenVINO\nGitHub")
+        self.vocab.setPlaceholderText("Kubernetes\nPostgreSQL\nGitHub\nJira\nOKR")
         vl.addWidget(self.vocab, 1)
         self.vocab_info = QLabel()
         self.vocab_info.setWordWrap(True)

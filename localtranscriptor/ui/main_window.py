@@ -19,7 +19,7 @@ from ..hardware import detect
 from ..i18n import tr as _
 from ..platforms import shortcut_label
 from ..transcript import CONTENT, Segment, Transcript
-from .icons import state_icon
+from .icons import icon_button, set_icon, state_icon
 from .llm_panel import LLMPanel
 from .transcript_tools import FindBar, SpeakersDialog
 from .widgets import LevelMeter, MicIndicator
@@ -38,6 +38,7 @@ class MainWindow(QMainWindow):
         self.on_doctor = lambda: None  # set by app.py
         self.on_setup = lambda: None
         self._speaker_colors: dict[str, str] = {}
+        self._minutes = ""  # the last summary, as Markdown
         self.setWindowTitle(f"{APP_NAME} · " + _("Local transcription"))
         self.setWindowIcon(state_icon("idle"))
         self.resize(1180, 720)
@@ -96,19 +97,20 @@ class MainWindow(QMainWindow):
         hdr = QHBoxLayout()
         self.lbl_file = QLabel(_("Live transcript"))
         self.lbl_file.setStyleSheet("font-weight:600;")
-        self.btn_clear = QToolButton(text=_("Clear"))
-        self.btn_copy = QToolButton(text=_("Copy"))
-        self.btn_speakers = QToolButton(text=_("Participants…"))
-        self.btn_speakers.setToolTip(_("Rename the participants"))
-        self.btn_edit = QToolButton(text=_("Edit"))
+        self.btn_speakers = icon_button("system-users", _("Participants…"), _("Rename the participants"))
+        self.btn_edit = icon_button("document-edit", _("Edit"), _("Edit the transcript text (also while recording)"))
         self.btn_edit.setCheckable(True)
-        self.btn_edit.setToolTip(_("Edit the transcript text (also while recording)"))
-        self.btn_find = QToolButton(text=_("Find…"))
-        self.btn_find.setToolTip(_("Find and replace (Ctrl+F, Ctrl+H)"))
+        self.btn_undo = icon_button("edit-undo", _("Undo"), _("Undo (Ctrl+Z)"))
+        self.btn_redo = icon_button("edit-redo", _("Redo"), _("Redo (Ctrl+Shift+Z)"))
+        self.btn_find = icon_button("edit-find", _("Find…"), _("Find and replace (Ctrl+F, Ctrl+H)"))
+        self.btn_copy = icon_button("edit-copy", _("Copy"), _("Copy the transcript"))
         hdr.addWidget(self.lbl_file)
         hdr.addStretch(1)
-        for b in (self.btn_speakers, self.btn_edit, self.btn_find, self.btn_copy, self.btn_clear):
+        for b in (self.btn_speakers, self.btn_edit, self.btn_undo, self.btn_redo, self.btn_find, self.btn_copy):
             hdr.addWidget(b)
+        for b in (self.btn_undo, self.btn_redo):
+            b.setEnabled(False)
+            b.hide()  # only while editing
         ll.addLayout(hdr)
         self.view = QTextBrowser()
         self.view.setOpenExternalLinks(True)
@@ -135,9 +137,18 @@ class MainWindow(QMainWindow):
         self.btn_cancel = QPushButton(_("Cancel"))
         self.btn_cancel.setEnabled(False)
         self.btn_open = QPushButton(_("Open file"))
+        self.btn_copy_sum = icon_button("edit-copy", _("Copy"), _("Copy the summary (Markdown)"))
         brow.addWidget(self.btn_sum)
         brow.addWidget(self.btn_cancel)
         brow.addWidget(self.btn_open)
+        brow.addWidget(self.btn_copy_sum)
+        self.notes = QPlainTextEdit()
+        self.notes.setPlaceholderText(_("Extra instructions for the summary (optional): what the meeting was "
+                                        "about, what to focus on, the format you want…"))
+        self.notes.setToolTip(_("Sent to the LLM with the transcript, also for the automatic summary at the end "
+                                "of a meeting. Kept until you clear it."))
+        self.notes.setFixedHeight(self.notes.fontMetrics().lineSpacing() * 3 + 12)
+        self.llm.layout().addRow(self.notes)
         self.llm.layout().addRow(brow)
         rl.addWidget(self.llm)
         self.summary = QTextBrowser()
@@ -246,8 +257,13 @@ class MainWindow(QMainWindow):
         self.btn_sum.clicked.connect(lambda: c.summarize())
         self.btn_cancel.clicked.connect(c.cancel_summary)
         self.btn_open.clicked.connect(self._open_file)
-        self.btn_clear.clicked.connect(self.view.clear)
         self.btn_copy.clicked.connect(lambda: self._copy(self.stack.currentWidget().toPlainText()))
+        self.btn_undo.clicked.connect(self.editor.undo)
+        self.btn_redo.clicked.connect(self.editor.redo)
+        self.editor.undoAvailable.connect(self.btn_undo.setEnabled)
+        self.editor.redoAvailable.connect(self.btn_redo.setEnabled)
+        self.btn_copy_sum.clicked.connect(self._copy_summary)
+        self.notes.textChanged.connect(lambda: setattr(c, "summary_notes", self.notes.toPlainText().strip()))
         self.btn_speakers.clicked.connect(self._edit_speakers)
         self.btn_edit.toggled.connect(self._toggle_edit)
         self.btn_find.clicked.connect(lambda: self.find_bar.open())
@@ -379,12 +395,18 @@ class MainWindow(QMainWindow):
                 self._edit_tr, self._edit_seen = tr, len(tr.segments)
                 self.editor.setPlainText(tr.edited_text())
             self.stack.setCurrentWidget(self.editor)
-            self.btn_edit.setText(_("Save edits"))
+            set_icon(self.btn_edit, "document-save", _("Save edits"))
+            self.btn_edit.setToolTip(_("Save edits"))
+            for b in (self.btn_undo, self.btn_redo):
+                b.show()
             self.editor.setFocus()
             return
         tr, self._edit_tr = self._edit_tr, None
         self.stack.setCurrentWidget(self.view)
-        self.btn_edit.setText(_("Edit"))
+        set_icon(self.btn_edit, "document-edit", _("Edit"))
+        self.btn_edit.setToolTip(_("Edit the transcript text (also while recording)"))
+        for b in (self.btn_undo, self.btn_redo):
+            b.hide()
         if tr is None:
             return
         labels = (self.cfg.mic_label, *(c["you"] for c in CONTENT.values()))
@@ -469,6 +491,7 @@ class MainWindow(QMainWindow):
             self.ctl.load_diarization()
 
     def _on_sum_start(self, label: str) -> None:
+        self._minutes = ""
         self.summary.setPlainText(_("Generating with {llm}…", llm=label) + "\n\n")
         self.btn_sum.setEnabled(False)
         self.btn_cancel.setEnabled(True)
@@ -478,6 +501,7 @@ class MainWindow(QMainWindow):
         self.summary.insertPlainText(chunk)
 
     def _on_sum_done(self, minutes: str, path: str) -> None:
+        self._minutes = minutes
         self.summary.setMarkdown(minutes)
         self.btn_sum.setEnabled(True)
         self.btn_cancel.setEnabled(False)
@@ -546,6 +570,12 @@ class MainWindow(QMainWindow):
         tr = self.ctl.transcript or self.ctl.last_transcript
         if tr and tr.path.exists():
             subprocess.Popen(["xdg-open", str(tr.path)])
+
+    def _copy_summary(self) -> None:
+        text = self._minutes or self.summary.toPlainText()
+        if text.strip():
+            self._copy(text)
+            self.statusBar().showMessage(_("Summary copied"), 4000)
 
     def _copy(self, text: str) -> None:
         from PySide6.QtGui import QGuiApplication

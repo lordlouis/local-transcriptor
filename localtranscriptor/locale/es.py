@@ -218,7 +218,6 @@ ES.update({
     "Microphone": "Micrófono",
     "System": "Sistema",
     "Live transcript": "Transcripción en vivo",
-    "Clear": "Limpiar",
     "Copy": "Copiar",
     "Generate summary": "Generar resumen",
     "Cancel": "Cancelar",
@@ -673,12 +672,30 @@ ES.update({
         'Whisper corre en la GPU integrada porque el vocabulario tiene palabras: la NPU no puede usarlo. Con el vocabulario vacío corre en la NPU.',
     'With these words, Whisper runs on the {gpu} instead of the NPU. With an empty list it goes back to the NPU.':
         'Con estas palabras, Whisper corre en la {gpu} en lugar de la NPU. Con la lista vacía vuelve a la NPU.',
-    'Words that Whisper tends to write wrong: names of people and companies, acronyms, technical terms. Write one per line, spelled exactly as you want it in the transcript.\n\nHow it is used: together with each phrase of audio, {app} gives Whisper this list as text heard just before it. Whisper then prefers these spellings when it hears something that sounds alike, for example «EBComm» instead of «Igicom», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper and with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). On a computer with an NPU, the device AUTO runs Whisper on the integrated GPU while this list has words (the NPU cannot take it; in tests the integrated GPU was also faster and used less energy), and on the NPU when it is empty.\n\nThe LLM also gets the list, so the summary writes the names correctly. Nothing in the transcript is replaced afterwards.':
-        'Palabras que Whisper suele escribir mal: nombres de personas y empresas, siglas, términos técnicos. Escribe una por línea, tal como la quieres en la transcripción.\n\nCómo se usa: junto con cada frase de audio, {app} le pasa a Whisper esta lista como si fuera texto dicho justo antes. Así Whisper prefiere estas formas de escribir cuando oye algo parecido, por ejemplo «EBComm» en vez de «Igicom», o «Kubernetes» en vez de «kaburn heats». También corrige pronunciaciones que nunca anotaste. Funciona en dictado, reuniones y archivos de audio/video, con Whisper local y con servidores o APIs que aceptan prompt (OpenAI, Groq, faster-whisper). En un equipo con NPU, el dispositivo AUTO corre Whisper en la GPU integrada mientras esta lista tenga palabras (la NPU no puede recibirla; en las pruebas la GPU integrada además fue más rápida y gastó menos energía), y en la NPU cuando está vacía.\n\nEl LLM también recibe la lista, para que el resumen escriba bien los nombres. Después no se reemplaza nada en la transcripción.',
+    'Words that Whisper tends to write wrong: names of people and companies, acronyms, technical terms. Write one per line, spelled exactly as you want it in the transcript.\n\nHow it is used: together with each phrase of audio, {app} gives Whisper this list as text heard just before it. Whisper then prefers these spellings when it hears something that sounds alike, for example «PostgreSQL» instead of «post gres cual», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper and with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). On a computer with an NPU, the device AUTO runs Whisper on the integrated GPU while this list has words (the NPU cannot take it; in tests the integrated GPU was also faster and used less energy), and on the NPU when it is empty.\n\nThe LLM also gets the list, so the summary writes the names correctly. Nothing in the transcript is replaced afterwards.':
+        'Palabras que Whisper suele escribir mal: nombres de personas y empresas, siglas, términos técnicos. Escribe una por línea, tal como la quieres en la transcripción.\n\nCómo se usa: junto con cada frase de audio, {app} le pasa a Whisper esta lista como si fuera texto dicho justo antes. Así Whisper prefiere estas formas de escribir cuando oye algo parecido, por ejemplo «PostgreSQL» en vez de «post gres cual», o «Kubernetes» en vez de «kaburn heats». También corrige pronunciaciones que nunca anotaste. Funciona en dictado, reuniones y archivos de audio/video, con Whisper local y con servidores o APIs que aceptan prompt (OpenAI, Groq, faster-whisper). En un equipo con NPU, el dispositivo AUTO corre Whisper en la GPU integrada mientras esta lista tenga palabras (la NPU no puede recibirla; en las pruebas la GPU integrada además fue más rápida y gastó menos energía), y en la NPU cuando está vacía.\n\nEl LLM también recibe la lista, para que el resumen escriba bien los nombres. Después no se reemplaza nada en la transcripción.',
     'You can start a dictation or a meeting now: the audio is recorded and transcribed as soon as the engine is ready.':
         'Ya puedes empezar un dictado o una reunión: el audio se graba y se transcribe en cuanto el motor esté listo.',
     'recording, text comes when ready':
         'grabando, el texto llega al estar listo',
     'vocabulary':
         'vocabulario',
+    'Copy the summary (Markdown)':
+        'Copiar el resumen (Markdown)',
+    'Copy the transcript':
+        'Copiar la transcripción',
+    'Extra instructions for the summary (optional): what the meeting was about, what to focus on, the format you want…':
+        'Instrucciones adicionales para el resumen (opcional): de qué trató la reunión, en qué enfocarse, el formato que quieres…',
+    'Redo':
+        'Rehacer',
+    'Redo (Ctrl+Shift+Z)':
+        'Rehacer (Ctrl+Mayús+Z)',
+    'Sent to the LLM with the transcript, also for the automatic summary at the end of a meeting. Kept until you clear it.':
+        'Se envían al LLM junto con la transcripción, también en el resumen automático al terminar una reunión. Se conservan hasta que las borres.',
+    'Summary copied':
+        'Resumen copiado',
+    'Undo':
+        'Deshacer',
+    'Undo (Ctrl+Z)':
+        'Deshacer (Ctrl+Z)',
 })

@@ -154,18 +154,29 @@ def raw_prompt(name: str, lang: str) -> str:
     return p.read_text(encoding="utf-8") if p.exists() else default_prompt(name, lang)
 
 
-def load_prompt(name: str, lang: str, vocabulary: str = "") -> str:
+_NOTES_HEADER = {
+    "en": "ADDITIONAL INSTRUCTIONS FROM THE PERSON ASKING FOR THIS SUMMARY (context and preferences; follow "
+          "them unless they contradict the transcript):",
+    "es": "INDICACIONES ADICIONALES DE QUIEN PIDE ESTE RESUMEN (contexto y preferencias; síguelas salvo que "
+          "contradigan la transcripción):",
+}
+
+
+def load_prompt(name: str, lang: str, vocabulary: str = "", notes: str = "") -> str:
     """Template ready for ``.format(transcript=...)``.
 
     It must contain ``{transcript}``; every other brace is escaped automatically. The
-    user's vocabulary goes right before the transcript.
+    user's vocabulary and extra instructions go right before the transcript.
     """
     from ..vocabulary import llm_block
 
     text = raw_prompt(name, lang)
     if "{transcript}" not in text:
         text += f"\n\n{_TRANSCRIPT_HEADER.get(lang, 'TRANSCRIPT')}:\n{{transcript}}\n"
-    block = llm_block(vocabulary, lang)
+    blocks = [llm_block(vocabulary, lang)]
+    if notes.strip():
+        blocks.append(_NOTES_HEADER.get(lang, _NOTES_HEADER["en"]) + "\n" + notes.strip())
+    block = "\n\n".join(b for b in blocks if b)
     if block:
         # Before the paragraph that holds {transcript} (usually its "TRANSCRIPT:" heading)
         i = text.index("{transcript}")

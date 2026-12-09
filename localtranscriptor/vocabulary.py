@@ -30,7 +30,7 @@ def parse(text: str) -> list[tuple[str, str]]:
 
 
 # Whisper takes the prompt as text said before the audio: a natural sentence works much
-# better than a bare list (tested: "Jithub" -> "GitHub", "Igicom" -> "EBComm").
+# better than a bare list (tested: "Jithub" -> "GitHub").
 _SENTENCE = {
     "en": ("In this conversation we talked about {terms}.", " and "),
     "es": ("En esta conversación se habló de {terms}.", " y "),
