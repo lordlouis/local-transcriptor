@@ -98,6 +98,8 @@ class AppConfig:
     diarization: DiarizationConfig = field(default_factory=DiarizationConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
     dictation: DictationConfig = field(default_factory=DictationConfig)
+    # Names and terms, one per line ("term" or "term: definition"): see vocabulary.py
+    vocabulary: str = ""
     ui_language: str = "auto"  # auto | en | es
     output_dir: str = ""  # "" = ~/Transcripts (English) or ~/Transcripciones (Spanish)
     models_dir: str = ""  # "" = ~/.local/share/local-transcriptor/models

@@ -144,6 +144,26 @@ class SettingsDialog(QDialog):
         f.addRow(_("Transcripts folder"), _path_row(self.out_dir))
         tabs.addTab(out, _("Dictation and files"))
 
+        # --- Vocabulary: names and terms for Whisper (spelling) and the LLM (meaning)
+        vw = QWidget()
+        vl = QVBoxLayout(vw)
+        vhint = QLabel(_("Names, acronyms and technical terms, one per line, written the way you want them in the "
+                         "transcript. Optionally add a definition after a colon, for the summary:\n"
+                         "    OpenVINO: Intel's toolkit to run models on the NPU\n    Kubernetes\n"
+                         "Whisper uses the terms to spell them right (dictation, meetings and files); the LLM gets "
+                         "the terms and definitions with every summary."))
+        vhint.setWordWrap(True)
+        vl.addWidget(vhint)
+        self.vocab = QPlainTextEdit(cfg.vocabulary)
+        self.vocab.setPlaceholderText("OpenVINO: …\nKubernetes\n…")
+        vl.addWidget(self.vocab, 1)
+        self.vocab_info = QLabel()
+        self.vocab_info.setWordWrap(True)
+        vl.addWidget(self.vocab_info)
+        self.vocab.textChanged.connect(self._vocab_state)
+        self._vocab_state()
+        tabs.addTab(vw, _("Vocabulary"))
+
         # --- LLM (advanced; the main window picks backend/provider/model)
         lw = QWidget()
         f = QFormLayout(lw)
@@ -229,13 +249,20 @@ class SettingsDialog(QDialog):
         self.prompt_info.setWordWrap(True)
         pl.addWidget(self.prompt_info)
         self.prompt = QPlainTextEdit()
-        pl.addWidget(self.prompt, 1)
+        pl.addWidget(self.prompt, 3)
+        pl.addWidget(QLabel(_("Context for this prompt (optional): project, usual participants, glossary… "
+                              "It goes to the LLM with the transcript, next to your general vocabulary.")))
+        self.prompt_ctx = QPlainTextEdit()
+        self.prompt_ctx.setPlaceholderText(_("For example: weekly meeting of the payments team. Ana is the product "
+                                             "owner; «la pasarela» is the payment gateway."))
+        pl.addWidget(self.prompt_ctx, 1)
         self.btn_reset = QPushButton(_("Restore default template"))
         self.btn_reset.clicked.connect(lambda: self.prompt.setPlainText(P.default_prompt(P.BUILTIN, self._plang)))
         pl.addWidget(self.btn_reset)
         tabs.addTab(pw, _("Prompts"))
         self._b_ren, self._b_del = b_ren, b_del
         self._builtin: dict[str, str] = {}  # edited built-in text per language
+        self._builtin_ctx: str | None = None  # edited context of the built-in prompt
         self._custom = P.load_custom()
         self._plang = self.prompt_lang.currentData()
         self._pcur = ""
@@ -266,13 +293,14 @@ class SettingsDialog(QDialog):
         self._show_prompt()
 
     def _stash_prompt(self) -> None:
-        text = self.prompt.toPlainText()
+        text, ctx = self.prompt.toPlainText(), self.prompt_ctx.toPlainText()
         if self._pcur == P.BUILTIN:
             self._builtin[self._plang] = text
+            self._builtin_ctx = ctx
         elif self._pcur:
             for d in self._custom:
                 if d["id"] == self._pcur:
-                    d["text"] = text
+                    d["text"], d["context"] = text, ctx
 
     def _show_prompt(self) -> None:
         pid = self.prompt_sel.currentData() or P.BUILTIN
@@ -282,6 +310,11 @@ class SettingsDialog(QDialog):
             w.setVisible(builtin)
         self._b_ren.setEnabled(not builtin)
         self._b_del.setEnabled(not builtin)
+        if builtin:
+            self.prompt_ctx.setPlainText(self._builtin_ctx if self._builtin_ctx is not None
+                                         else P.prompt_context(P.BUILTIN))
+        else:
+            self.prompt_ctx.setPlainText(next(d.get("context", "") for d in self._custom if d["id"] == pid))
         if builtin:
             self.prompt.setPlainText(self._builtin.get(self._plang, P.raw_prompt(P.BUILTIN, self._plang)))
             path = P.prompt_file(P.BUILTIN, self._plang)
@@ -324,6 +357,17 @@ class SettingsDialog(QDialog):
         self._custom.remove(d)
         self._pcur = ""
         self._fill_prompts(P.BUILTIN)
+
+    def _vocab_state(self) -> None:
+        from ..vocabulary import whisper_usage
+
+        used, total = whisper_usage(self.vocab.toPlainText())
+        if total and used < total:
+            self.vocab_info.setText(_("Whisper reads the first {used} of {total} terms (it only takes a short text); "
+                                      "put the ones it gets wrong most at the top. The LLM gets all of them.",
+                                      used=used, total=total))
+        else:
+            self.vocab_info.setText(_("{total} terms.", total=total) if total else "")
 
     def _diar_state(self) -> None:
         from .. import extras
@@ -382,6 +426,9 @@ class SettingsDialog(QDialog):
         for plang, text in self._builtin.items():
             P.save_prompt(P.BUILTIN, plang, text)
         P.save_custom(self._custom)
+        if self._builtin_ctx is not None:
+            P.save_builtin_context(self._builtin_ctx)
+        c.vocabulary = self.vocab.toPlainText().strip()
         if c.llm.prompt != P.BUILTIN and not any(d["id"] == c.llm.prompt for d in self._custom):
             c.llm.prompt = P.BUILTIN
         c.save()

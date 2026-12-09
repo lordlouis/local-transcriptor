@@ -30,7 +30,7 @@ def test_transcribe_file(tmp_path, monkeypatch):
     class Fake(STTEngine):
         n = 0
 
-        def transcribe(self, pcm, language=None):
+        def transcribe(self, pcm, language=None, prompt=""):
             Fake.n += 1
             time.sleep(0.05 * (3 - Fake.n))  # finish out of order
             return STTResult(f"frase {len(pcm) // 32000}s", 0.01, len(pcm) / 32000)

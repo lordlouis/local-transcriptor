@@ -210,8 +210,18 @@ class Controller(QObject):
         self._set_mode(IDLE)
 
     def _stt(self, pcm: bytes) -> str:
+        return clean_text(self._recognize(pcm).text)
+
+    def _recognize(self, pcm: bytes):
+        """Whisper with the user's vocabulary; output that only repeats the vocabulary is dropped."""
+        from .vocabulary import is_prompt_echo, whisper_prompt
+
         assert self.stt
-        return clean_text(self.stt.transcribe(pcm, self.cfg.stt.language).text)
+        prompt = whisper_prompt(self.cfg.vocabulary, self.cfg.stt.language or self.cfg.content_language)
+        res = self.stt.transcribe(pcm, self.cfg.stt.language, prompt)
+        if prompt and is_prompt_echo(res.text, prompt):
+            res.text = ""
+        return res
 
     # ------------------------------------------------------------ meeting
     def toggle_meeting(self, include_mic: bool = True) -> None:
@@ -331,8 +341,7 @@ class Controller(QObject):
             except Exception as exc:  # noqa: BLE001
                 self.status.emit(_("Voice embedding failed: {error}", error=exc))
         try:
-            assert self.stt
-            res = self.stt.transcribe(pcm, self.cfg.stt.language)
+            res = self._recognize(pcm)
         except Exception as exc:  # noqa: BLE001
             self.status.emit(_("STT error: {error}", error=exc))
             return
@@ -441,8 +450,7 @@ class Controller(QObject):
             except Exception as exc:  # noqa: BLE001
                 self.status.emit(_("Voice embedding failed: {error}", error=exc))
         try:
-            assert self.stt
-            res = self.stt.transcribe(pcm, self.cfg.stt.language)
+            res = self._recognize(pcm)
         except Exception as exc:  # noqa: BLE001
             self.status.emit(_("STT error: {error}", error=exc))
             return None
@@ -517,7 +525,7 @@ class Controller(QObject):
             self.summary_started.emit(label)
             self._llm.on_thinking = lambda s: self.status.emit(
                 _("{model} is reasoning… {seconds} s", model=label, seconds=int(s)))
-            prompt = load_prompt(self.cfg.llm.prompt, tr.lang).format(transcript=tr.text())
+            prompt = load_prompt(self.cfg.llm.prompt, tr.lang, self.cfg.vocabulary).format(transcript=tr.text())
             out = self._llm.complete(prompt, self.summary_chunk.emit)
             if not out.strip():
                 if self._summary_cancelled:

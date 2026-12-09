@@ -39,7 +39,7 @@ class STTEngine:
     name = "STT"
     device = "?"
 
-    def transcribe(self, pcm: bytes, language: str | None = None) -> STTResult:  # pragma: no cover
+    def transcribe(self, pcm: bytes, language: str | None = None, prompt: str = "") -> STTResult:  # pragma: no cover
         raise NotImplementedError
 
     def close(self) -> None:
@@ -133,6 +133,7 @@ class OpenVINOWhisper(STTEngine):
         else:
             raise RuntimeError(_("Could not load Whisper on {devices}: {error}", devices=candidates, error=last_exc))
         self.language = language
+        self._prompt_ok = True
         self.name = f"Whisper OpenVINO ({self.device})"
         self._lock = threading.Lock()
         # Warm-up: the first NPU inference compiles kernels.
@@ -141,7 +142,7 @@ class OpenVINOWhisper(STTEngine):
         except Exception:  # noqa: BLE001
             pass
 
-    def transcribe(self, pcm: bytes, language: str | None = None) -> STTResult:
+    def transcribe(self, pcm: bytes, language: str | None = None, prompt: str = "") -> STTResult:
         audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
         lang = language or self.language
         with self._lock:
@@ -149,8 +150,20 @@ class OpenVINOWhisper(STTEngine):
             cfg.task = "transcribe"
             if lang:
                 cfg.language = f"<|{lang}|>"
+            use_prompt = bool(prompt) and self._prompt_ok and hasattr(cfg, "initial_prompt")
+            if use_prompt:
+                cfg.initial_prompt = prompt  # the user's vocabulary, as "previous text"
             t0 = time.time()
-            res = self.pipe.generate(audio.tolist(), cfg)
+            try:
+                res = self.pipe.generate(audio.tolist(), cfg)
+            except Exception:
+                if not use_prompt:
+                    raise
+                # Some devices' pipelines reject a prompt: transcribe without one from now on.
+                self._prompt_ok = False
+                print("[stt] this Whisper pipeline does not accept a prompt; vocabulary is ignored")
+                cfg.initial_prompt = None
+                res = self.pipe.generate(audio.tolist(), cfg)
             dt = time.time() - t0
         text = res.texts[0] if hasattr(res, "texts") else str(res)
         return STTResult(text.strip(), dt, len(audio) / 16000)
@@ -162,6 +175,7 @@ class RemoteWhisper(STTEngine):
         self.url = url
         self.language = language
         self.model = model or "whisper"
+        self._prompt_ok = True
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.client = httpx.Client(timeout=httpx.Timeout(60.0, connect=3.0), headers=headers)
         self.name = name or _("Remote STT service")
@@ -177,15 +191,21 @@ class RemoteWhisper(STTEngine):
         except httpx.HTTPError:
             return False
 
-    def transcribe(self, pcm: bytes, language: str | None = None) -> STTResult:
+    def transcribe(self, pcm: bytes, language: str | None = None, prompt: str = "") -> STTResult:
         t0 = time.time()
         lang = language or self.language
+        data = {"model": self.model, **({"language": lang} if lang else {})}
+        if prompt and self._prompt_ok:
+            data["prompt"] = prompt  # OpenAI API: vocabulary/style hint
         with self._lock:
-            r = self.client.post(
-                self.url,
-                files={"file": ("audio.wav", to_wav_bytes(pcm), "audio/wav")},
-                data={"model": self.model, **({"language": lang} if lang else {})},
-            )
+            r = self.client.post(self.url, files={"file": ("audio.wav", to_wav_bytes(pcm), "audio/wav")}, data=data)
+            if r.status_code in (400, 422) and "prompt" in data:  # a server without "prompt": retry without it
+                del data["prompt"]
+                r2 = self.client.post(self.url, files={"file": ("audio.wav", to_wav_bytes(pcm), "audio/wav")},
+                                      data=data)
+                if r2.status_code < 400:
+                    self._prompt_ok = False
+                    r = r2
         if r.status_code >= 400:
             raise RemoteError(_("The service answered {code}: {body}", code=r.status_code,
                                 body=_error_text(r)))
@@ -246,10 +266,10 @@ class FallbackEngine(STTEngine):
         self._lock = threading.Lock()
         self.name, self.device = primary.name, primary.device
 
-    def transcribe(self, pcm: bytes, language: str | None = None) -> STTResult:
+    def transcribe(self, pcm: bytes, language: str | None = None, prompt: str = "") -> STTResult:
         if time.time() - self._failed_at > self.RETRY_AFTER:
             try:
-                return self.primary.transcribe(pcm, language)
+                return self.primary.transcribe(pcm, language, prompt)
             except (httpx.HTTPError, RemoteError) as exc:
                 self._failed_at, self._error = time.time(), exc
                 print(f"[stt] {self.primary.url} failed, using local Whisper: {exc}")
@@ -260,7 +280,7 @@ class FallbackEngine(STTEngine):
                 except ModelMissing:  # no local model: report the server's error instead
                     self._failed_at = 0.0
                     raise RemoteError(str(self._error)) from None
-        return self.local.transcribe(pcm, language)
+        return self.local.transcribe(pcm, language, prompt)
 
     def close(self) -> None:
         self.primary.close()
