@@ -162,9 +162,10 @@ class SettingsDialog(QDialog):
             "How it is used: together with each phrase of audio, {app} gives Whisper this list as text heard just "
             "before it. Whisper then prefers these spellings when it hears something that sounds alike, for example "
             "«EBComm» instead of «Igicom», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations "
-            "you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper on the "
-            "CPU or GPU and with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). Whisper on "
-            "the NPU does not accept it yet (an OpenVINO limit).\n\n"
+            "you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper and "
+            "with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). With an NPU, the device "
+            "AUTO splits Whisper: the NPU does the heavy part and the integrated GPU writes the text with this "
+            "list (the NPU alone cannot take it).\n\n"
             "The LLM also gets the list, so the summary writes the names correctly. Nothing in the transcript is "
             "replaced afterwards.", app=APP_NAME))
         vhint.setWordWrap(True)
@@ -390,13 +391,18 @@ class SettingsDialog(QDialog):
     def _vocab_state(self) -> None:
         from ..vocabulary import whisper_usage
 
+        from ..stt.engines import integrated_gpu
+
         local = self.cfg.stt.backend != "remote"
-        on_npu = local and detect().best_stt_device(self.device.currentData() or "AUTO") == "NPU"
+        dev = self.device.currentData() or "AUTO"
+        devs = detect().ov_devices
+        # AUTO with an integrated GPU splits Whisper (encoder NPU, decoder GPU): the vocabulary works there.
+        on_npu = local and detect().best_stt_device(dev) == "NPU" and not (dev == "AUTO" and integrated_gpu(devs))
         self.vocab_npu.setVisible(on_npu and bool(self.vocab.toPlainText().strip()))
-        self.vocab_npu.setText(_("Whisper is set to run on the NPU, which does not accept the vocabulary: "
-                                 "Whisper will not use it (the summary still does). To use it, choose GPU as the "
-                                 "Whisper device in Speech to text; the integrated GPU transcribes faster than "
-                                 "real time, with higher power use."))
+        self.vocab_npu.setText(_("Whisper is set to the NPU alone, which does not accept the vocabulary: Whisper "
+                                 "will not use it (the summary still does). To use it, choose AUTO as the Whisper "
+                                 "device in Speech to text: with an integrated GPU, the NPU keeps the heavy part and "
+                                 "the GPU writes the text with your vocabulary."))
 
         used, total = whisper_usage(self.vocab.toPlainText())
         if total and used < total:
@@ -475,6 +481,6 @@ class SettingsDialog(QDialog):
     def _stt_key(self) -> tuple:
         """Everything that requires reloading the speech engine."""
         c = self.cfg
-        return (c.stt.backend, c.stt.device, c.stt.model_path, c.stt.remote_url, c.stt.model_id, c.models_dir,
+        return (bool(c.vocabulary.strip()), c.stt.backend, c.stt.device, c.stt.model_path, c.stt.remote_url, c.stt.model_id, c.models_dir,
                 c.stt.remote_provider, c.stt.remote_model, c.stt.remote_api_key, c.stt.fallback_local,
                 c.stt.language)

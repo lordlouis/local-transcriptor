@@ -4,6 +4,8 @@
 * ``RemoteWhisper``: any OpenAI-compatible ``/v1/audio/transcriptions`` endpoint
   (a Whisper server shared with other apps, or a cloud API; presets in remote.py).
 * ``FallbackEngine``: the remote one, with local Whisper when it fails.
+* ``split.SplitWhisper``: encoder on the NPU, decoder on the GPU, so the NPU does the
+  heavy part and the vocabulary still works (the NPU decoder accepts no prompt).
 
 Both are thread-safe: inference calls are serialized because the NPU only runs
 one request at a time.
@@ -83,7 +85,7 @@ _COMPILE = (
 )
 
 
-def _precompile(model_path: str, device: str, on_status=None) -> None:
+def _precompile(model_path: str, device: str, on_status=None, code: str = _COMPILE, cache_name: str = "") -> None:
     """Load the model for the NPU/GPU once in a child process, filling the compile cache.
 
     Compiling takes about two minutes on the NPU and OpenVINO holds Python's GIL the
@@ -91,13 +93,13 @@ def _precompile(model_path: str, device: str, on_status=None) -> None:
     when the cache is valid and compiles when it is not (new model, driver or
     OpenVINO), so this process then always loads from the cache (~2 s).
     """
-    cache = compile_cache_dir(model_path, device)
+    cache = compile_cache_dir(model_path, cache_name or device)
     cache.mkdir(parents=True, exist_ok=True)
     _clean_cache(cache)
     started = time.time()
     with tempfile.TemporaryFile("w+") as err:
         # Plain python, also on Windows: compiling needs no window.
-        proc = subprocess.Popen([sys.executable, "-c", _COMPILE, model_path, device, str(cache)],
+        proc = subprocess.Popen([sys.executable, "-c", code, model_path, device, str(cache)],
                                 stdout=subprocess.DEVNULL, stderr=err, text=True, **_no_window())
         t0 = time.time()
         while True:
@@ -320,6 +322,33 @@ class ModelMissing(FileNotFoundError):
     """The Whisper model is not downloaded (the UI offers to download it)."""
 
 
+def integrated_gpu(ov_devices: dict) -> str:
+    """The integrated GPU's OpenVINO name ("GPU" or "GPU.0"), or "" if there is none.
+
+    A discrete GPU is not used for the decoder: through OpenVINO an NVIDIA card ran
+    Whisper at 2x real time, while the integrated Intel GPU ran it at 0.06x.
+    """
+    gpus = [d for d in ov_devices if d == "GPU" or d.startswith("GPU.")]
+    for d in gpus:
+        if "igpu" in str(ov_devices[d]).lower():
+            return d
+    return gpus[0] if len(gpus) == 1 and "nvidia" not in str(ov_devices[gpus[0]]).lower() else ""
+
+
+def split_gpu(app_cfg: AppConfig) -> str:
+    """The GPU for the decoder when Whisper should run split (encoder on NPU), else "".
+
+    Only in AUTO with a vocabulary: the NPU alone cannot take it, and without one the
+    NPU alone is enough.
+    """
+    from ..vocabulary import parse
+
+    if app_cfg.stt.backend == "remote" or app_cfg.stt.device != "AUTO" or not parse(app_cfg.vocabulary):
+        return ""
+    devs = detect().ov_devices
+    return integrated_gpu(devs) if "NPU" in devs else ""
+
+
 def create_engine(app_cfg: AppConfig, on_status=None) -> STTEngine:
     from ..models import whisper_path, whisper_ready
     from . import remote
@@ -329,6 +358,14 @@ def create_engine(app_cfg: AppConfig, on_status=None) -> STTEngine:
     def local() -> STTEngine:
         if not whisper_ready(app_cfg):
             raise ModelMissing(str(whisper_path(app_cfg)))
+        gpu = split_gpu(app_cfg)
+        if gpu:
+            from .split import SplitWhisper
+
+            try:
+                return SplitWhisper(str(whisper_path(app_cfg)), cfg.language, on_status, "NPU", gpu)
+            except Exception as exc:  # noqa: BLE001 - the usual pipeline still works, without vocabulary on the NPU
+                print(f"[stt] NPU + {gpu} failed, using the NPU alone: {exc}")
         return OpenVINOWhisper(str(whisper_path(app_cfg)), cfg.device, cfg.language, on_status)
 
     if cfg.backend == "remote":

@@ -216,9 +216,11 @@ class Controller(QObject):
     @staticmethod
     def _is_local(stt) -> bool:
         from .stt.engines import FallbackEngine, OpenVINOWhisper
+        from .stt.split import SplitWhisper
 
         # Remote engines hold almost no memory; a remote one with local backup does once the backup loaded.
-        return isinstance(stt, OpenVINOWhisper) or (isinstance(stt, FallbackEngine) and stt.local is not None)
+        return isinstance(stt, (OpenVINOWhisper, SplitWhisper)) or (isinstance(stt, FallbackEngine)
+                                                                     and stt.local is not None)
 
     def _load_stt(self) -> None:
         self.stt_loading.emit()
