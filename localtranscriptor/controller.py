@@ -6,6 +6,7 @@ heavy work runs in threads.
 from __future__ import annotations
 
 import datetime as dt
+from pathlib import Path
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -27,7 +28,7 @@ from .output import deliver
 from .stt.engines import ModelMissing, STTEngine, clean_text, create_engine
 from .transcript import Segment, Transcript, content_text
 
-IDLE, DICTATION, MEETING, PROCESSING = "idle", "dictation", "meeting", "processing"
+IDLE, DICTATION, MEETING, PROCESSING, FILE = "idle", "dictation", "meeting", "processing", "file"
 
 
 def keep_user_names(segments: list, before: list[str], prefix: str, exclude: tuple[str, ...] = ()) -> None:
@@ -64,6 +65,7 @@ class Controller(QObject):
     summary_error = Signal(str)
     speakers_changed = Signal()
     diarization_missing = Signal()  # enabled, but torch/speechbrain are not installed
+    file_progress = Signal(float, float)  # seconds transcribed, total seconds of the file
 
     def __init__(self, cfg: AppConfig):
         super().__init__()
@@ -82,6 +84,7 @@ class Controller(QObject):
         self._speaker_id = None
         self._llm: LLMClient | None = None
         self._summary_cancelled = False
+        self._file_cancel = False
         self._system = SystemActivity()
         self.echo_dropped = 0
         self._level_t: dict[str, float] = {}
@@ -344,6 +347,108 @@ class Controller(QObject):
             self.transcript.add(seg)
         self.segment.emit(seg)
 
+    # ------------------------------------------------------------ audio/video file
+    def transcribe_file(self, path: str) -> None:
+        """Transcribe an audio or video file as fast as the hardware allows (not in real time)."""
+        if self.mode != IDLE:
+            self.notify.emit(APP_NAME, _("Finish the current recording first."))
+            return
+        if self.stt is None:
+            self.notify.emit(APP_NAME, _("The speech engine is still loading…"))
+            return
+        self._file_cancel = False
+        self.transcript = Transcript(self.cfg.output_path, "file", self.cfg.content_language, source=path)
+        if self.cfg.diarization.enabled and self._speaker_id is None:
+            from .extras import diarization_available
+
+            if diarization_available():
+                self._load_diarization()  # this thread waits: every segment needs it
+        self._set_mode(FILE)
+        threading.Thread(target=self._transcribe_file, args=(path,), name="file", daemon=True).start()
+
+    def cancel_file(self) -> None:
+        self._file_cancel = True
+
+    def _transcribe_file(self, path: str) -> None:
+        from .audio.capture import BLOCK_SAMPLES
+        from .audio.decode import DecodeError, duration, iter_pcm
+        from .config import SAMPLE_RATE
+
+        a, tr = self.cfg.audio, self.transcript
+        assert tr is not None
+        total = duration(path)
+        self.status.emit(_("Transcribing {file}…", file=Path(path).name))
+        jobs: list[tuple[float, Future]] = []  # (end second, result) in file order
+        pos = {"n": 0, "start": 0}
+
+        def on_segment(pcm: bytes) -> None:
+            ts = str(dt.timedelta(seconds=int(pos["start"] / SAMPLE_RATE))).zfill(8)
+            jobs.append((pos["n"] / SAMPLE_RATE, self._pipe_pool.submit(self._file_task, pcm, ts)))
+
+        # Same phrase cuts as a meeting: shorter phrases keep one speaker each (better identification).
+        seg = VADSegmenter(create_vad(), on_segment, threshold=a.vad_threshold, silence_sec=a.silence_sec,
+                           max_sec=a.max_segment_sec)
+        try:
+            for chunk in iter_pcm(path):
+                for i in range(0, len(chunk) - BLOCK_SAMPLES + 1, BLOCK_SAMPLES):
+                    was = seg.speaking
+                    seg.feed(chunk[i:i + BLOCK_SAMPLES])
+                    if seg.speaking and not was:
+                        pos["start"] = max(0, pos["n"] - int(0.3 * SAMPLE_RATE))  # pre-roll
+                    pos["n"] += BLOCK_SAMPLES
+                if self._file_cancel:
+                    break
+                while len(jobs) > 64 and not jobs[0][1].done():  # don't decode far ahead of Whisper
+                    time.sleep(0.05)
+                self._drain(jobs, tr, total)
+            seg.flush()
+        except DecodeError as exc:
+            self.notify.emit(_("The file could not be read"), str(exc)[:300])
+        for end, fut in jobs:
+            if self._file_cancel:
+                fut.cancel()
+        self._drain(jobs, tr, total, wait=True)
+        self.transcript = None
+        if not tr.segments:
+            self.status.emit(_("No speech was found in the file"))
+            self._set_mode(IDLE)
+            return
+        self._finish_transcript(tr, _("Transcript saved"))
+
+    def _drain(self, jobs: list, tr: Transcript, total: float, wait: bool = False) -> None:
+        """Add finished segments in file order."""
+        while jobs and (wait or jobs[0][1].done()):
+            end, fut = jobs.pop(0)
+            try:
+                seg = fut.result()
+            except Exception:  # noqa: BLE001 - cancelled or failed: the status bar already said why
+                seg = None
+            if seg is not None:
+                with self._lock:
+                    tr.add(seg)
+                self.segment.emit(seg)
+            self.file_progress.emit(end, total)
+
+    def _file_task(self, pcm: bytes, ts: str) -> Segment | None:
+        if self._file_cancel:
+            return None
+        emb, dur, speaker = None, len(pcm) / 32000, self.cfg.system_label
+        if self._speaker_id is not None:
+            try:
+                emb, dur = self._speaker_id.embedding(pcm)
+                with self._lock:
+                    speaker = self._speaker_id.identify(emb, dur, self.cfg.system_label)
+            except Exception as exc:  # noqa: BLE001
+                self.status.emit(_("Voice embedding failed: {error}", error=exc))
+        try:
+            assert self.stt
+            res = self.stt.transcribe(pcm, self.cfg.stt.language)
+        except Exception as exc:  # noqa: BLE001
+            self.status.emit(_("STT error: {error}", error=exc))
+            return None
+        text = clean_text(res.text)
+        return Segment(ts, "system", speaker, text, emb, dur, res.seconds) if text else None
+
     def stop_meeting(self) -> None:
         self._stop_captures()
         self._set_mode(PROCESSING)
@@ -363,6 +468,9 @@ class Controller(QObject):
             self.status.emit(_("No speech was transcribed in the meeting"))
             self._set_mode(IDLE)
             return
+        self._finish_transcript(tr, _("Meeting saved"))
+
+    def _finish_transcript(self, tr: Transcript, saved: str) -> None:
         if self._speaker_id is not None:
             from .stt.diarization import consolidate
 
@@ -376,7 +484,7 @@ class Controller(QObject):
             self._speaker_id.speakers.clear()
         path = tr.rewrite()
         self.last_transcript = tr
-        self.notify.emit(_("Meeting saved"), str(path))
+        self.notify.emit(saved, str(path))
         self._set_mode(IDLE)
         if self.cfg.llm.auto_summary:
             self.summarize(tr)

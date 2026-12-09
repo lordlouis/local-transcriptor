@@ -11,9 +11,9 @@ import numpy as np
 # Text written *into* transcript files follows the speech language, not the UI language.
 CONTENT = {
     "en": {"you": "You", "system": "System", "participant": "Participant", "transcript": "Transcript",
-           "summary": "Summary", "meeting": "meeting", "dictation": "dictation"},
+           "summary": "Summary", "meeting": "meeting", "dictation": "dictation", "file": "transcript"},
     "es": {"you": "Tú", "system": "Sistema", "participant": "Participante", "transcript": "Transcripción",
-           "summary": "Resumen", "meeting": "reunion", "dictation": "dictado"},
+           "summary": "Resumen", "meeting": "reunion", "dictation": "dictado", "file": "transcripcion"},
 }
 
 
@@ -36,7 +36,7 @@ class Segment:
 
 
 class Transcript:
-    def __init__(self, out_dir: str | Path, kind: str = "meeting", lang: str = "en"):
+    def __init__(self, out_dir: str | Path, kind: str = "meeting", lang: str = "en", source: str = ""):
         self.started = dt.datetime.now()
         self.kind = kind
         self.lang = lang
@@ -45,7 +45,9 @@ class Transcript:
         self.aliases: dict[str, str] = {}  # speaker renamed by the user: applies to later segments too
         out = Path(out_dir).expanduser()
         out.mkdir(parents=True, exist_ok=True)
-        self.path = out / f"{content_text(lang, kind)}_{self.started:%Y-%m-%d_%H-%M-%S}.md"
+        # A transcribed file: "<file name>_transcripcion_<date>.md"; otherwise "reunion_<date>.md".
+        stem = f"{Path(source).stem[:80]}_" if source else ""
+        self.path = out / f"{stem}{content_text(lang, kind)}_{self.started:%Y-%m-%d_%H-%M-%S}.md"
         self._fh = None
 
     _LINE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s*\[([^\]]+)\]\s*(.*?)\s*$")

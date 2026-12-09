@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import subprocess
+import time
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence, QTextCursor
@@ -12,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, desktop
-from ..controller import DICTATION, IDLE, MEETING, PROCESSING, Controller
+from ..controller import DICTATION, FILE, IDLE, MEETING, PROCESSING, Controller
 from ..hardware import detect
 from ..i18n import tr as _
 from ..platforms import shortcut_label
@@ -148,15 +149,23 @@ class MainWindow(QMainWindow):
         self.load_bar.setMaximumHeight(14)
         self.load_bar.setTextVisible(False)
         self.statusBar().addPermanentWidget(self.load_bar)
+        self.file_bar = QProgressBar()
+        self.file_bar.setMaximumWidth(320)
+        self.file_bar.setMaximumHeight(16)
+        self.file_bar.hide()
+        self.statusBar().addPermanentWidget(self.file_bar)
+        self.setAcceptDrops(True)  # drop an audio or video file to transcribe it
 
         m = self.menuBar().addMenu(_("&File"))
         a_open = QAction(_("Open transcript to summarize…"), self, shortcut=QKeySequence.Open)
         a_open.triggered.connect(self._open_transcript)
+        a_file = QAction(_("Transcribe audio or video file…"), self, shortcut=QKeySequence("Ctrl+T"))
+        a_file.triggered.connect(self._pick_media)
         a_dir = QAction(_("Open transcripts folder"), self)
         a_dir.triggered.connect(self._open_folder)
         a_hide = QAction(_("Hide to tray"), self, shortcut=QKeySequence("Ctrl+W"))
         a_hide.triggered.connect(self.hide)
-        m.addActions([a_open, a_dir])
+        m.addActions([a_file, a_open, a_dir])
         m.addSeparator()
         m.addAction(a_hide)
         s = self.menuBar().addMenu(_("&Settings"))
@@ -181,7 +190,8 @@ class MainWindow(QMainWindow):
     def _connect(self) -> None:
         c = self.ctl
         self.btn_dict.clicked.connect(c.toggle_dictation)
-        self.btn_meet.clicked.connect(lambda: c.toggle_meeting(self.chk_mic.isChecked()))
+        self.btn_meet.clicked.connect(
+            lambda: c.cancel_file() if self._mode == FILE else c.toggle_meeting(self.chk_mic.isChecked()))
         self.btn_sum.clicked.connect(lambda: c.summarize())
         self.btn_cancel.clicked.connect(c.cancel_summary)
         self.btn_open.clicked.connect(self._open_file)
@@ -214,6 +224,7 @@ class MainWindow(QMainWindow):
         c.summary_error.connect(self._on_sum_error)
         c.speakers_changed.connect(self._rerender)
         c.diarization_missing.connect(self._offer_diarization)
+        c.file_progress.connect(self._on_file_progress)
         self._on_mode(IDLE)
 
     def _on_level(self, ch: str, level: float, prob: float) -> None:
@@ -331,20 +342,26 @@ class MainWindow(QMainWindow):
         self.btn_dict.setText(self._button_text("■", _("Stop dictation"), "dictate") if mode == DICTATION
                               else self._button_text("🎙", _("Dictate"), "dictate"))
         self.btn_meet.setText(self._button_text("■", _("Stop meeting"), "meeting") if mode == MEETING
+                              else "■ " + _("Cancel file transcription") if mode == FILE
                               else self._button_text("🖥", _("Transcribe meeting / system"), "meeting"))
         self.btn_dict.setEnabled(mode in (IDLE, DICTATION))
-        self.btn_meet.setEnabled(mode in (IDLE, MEETING))
+        self.btn_meet.setEnabled(mode in (IDLE, MEETING, FILE))
         self.chk_mic.setEnabled(mode == IDLE)
         red = "background:#e53935; color:white;"
         self.btn_dict.setStyleSheet("font-weight:600; padding:0 16px;" + (red if mode == DICTATION else ""))
-        self.btn_meet.setStyleSheet("font-weight:600; padding:0 16px;" + (red if mode == MEETING else ""))
-        if mode == MEETING and self.ctl.transcript:
+        self.btn_meet.setStyleSheet("font-weight:600; padding:0 16px;" + (red if mode in (MEETING, FILE) else ""))
+        self.file_bar.setVisible(mode == FILE)
+        if mode in (MEETING, FILE) and self.ctl.transcript:
             if self.btn_edit.isChecked():
                 self.btn_edit.setChecked(False)  # save edits of the previous transcript
             self.view.clear()
             self.summary.clear()  # the previous meeting's summary
             self._speaker_colors.clear()
-            self.lbl_file.setText("● " + _("Recording · {file}", file=self.ctl.transcript.path.name))
+            self.lbl_file.setText(("● " + _("Recording · {file}", file=self.ctl.transcript.path.name)) if mode == MEETING
+                                  else _("Transcribing · {file}", file=self.ctl.transcript.path.name))
+            if mode == FILE:
+                self.file_bar.setRange(0, 0)
+                self._file_t0 = time.monotonic()
         elif mode == PROCESSING:
             if self.btn_edit.isChecked():
                 self.btn_edit.setChecked(False)  # save before the speakers are re-clustered
@@ -386,6 +403,38 @@ class MainWindow(QMainWindow):
         self.btn_sum.setEnabled(True)
         self.btn_cancel.setEnabled(False)
         self.summary.append(f"\n⚠ {err}")
+
+    # ------------------------------------------------------------ audio/video files
+    def _pick_media(self) -> None:
+        from ..audio.decode import AUDIO_VIDEO_EXT
+
+        exts = " ".join(f"*.{e}" for e in AUDIO_VIDEO_EXT)
+        path, _f = QFileDialog.getOpenFileName(self, _("Transcribe audio or video file"), "",
+                                               _("Audio and video ({exts})", exts=exts) + ";;" + _("All files (*)"))
+        if path:
+            self.ctl.transcribe_file(path)
+
+    def dragEnterEvent(self, ev):  # noqa: N802 - Qt API
+        if ev.mimeData().hasUrls() and self._mode == IDLE:
+            ev.acceptProposedAction()
+
+    def dropEvent(self, ev):  # noqa: N802 - Qt API
+        urls = [u.toLocalFile() for u in ev.mimeData().urls() if u.isLocalFile()]
+        if urls:
+            self.ctl.transcribe_file(urls[0])
+
+    def _on_file_progress(self, done: float, total: float) -> None:
+        if total <= 0:
+            return
+        self.file_bar.setRange(0, 1000)
+        self.file_bar.setValue(int(min(done / total, 1) * 1000))
+        el = time.monotonic() - getattr(self, "_file_t0", time.monotonic())
+        speed = done / el if el > 1 else 0
+        left = (total - done) / speed if speed else 0
+        fmt = lambda s: f"{int(s) // 60}:{int(s) % 60:02d}"  # noqa: E731
+        self.file_bar.setFormat(_("{pct}% · {done} of {total} · {speed}× · {left} left", pct=int(done * 100 / total),
+                                  done=fmt(done), total=fmt(total), speed=f"{speed:.1f}", left=fmt(left)))
+        self.file_bar.setTextVisible(True)
 
     # ------------------------------------------------------------ files
     def _open_folder(self) -> None:
