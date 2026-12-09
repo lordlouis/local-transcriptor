@@ -522,8 +522,6 @@ ES.update({
         'Buscar actualizaciones',
     'Checking…':
         'Consultando…',
-    'Context for this prompt (optional): project, usual participants, glossary… It goes to the LLM with the transcript, next to your general vocabulary.':
-        'Contexto de este prompt (opcional): proyecto, participantes habituales, glosario… Se envía al LLM con la transcripción, junto a tu vocabulario general.',
     'Could not check: {error}':
         'No se pudo consultar: {error}',
     'Download the installer':
@@ -546,8 +544,6 @@ ES.update({
         'Buscar…',
     'Finish the current recording first.':
         'Termina primero la grabación en curso.',
-    'For example: weekly meeting of the payments team. Ana is the product owner; «la pasarela» is the payment gateway.':
-        'Por ejemplo: junta semanal del equipo de pagos. Ana es la product owner; «la pasarela» es el gateway de pagos.',
     'Free memory when idle for':
         'Liberar memoria tras estar sin uso',
     'Install speaker identification (~{mb} MB)…':
@@ -560,8 +556,6 @@ ES.update({
         'Whisper local está como respaldo, pero su modelo no está descargado: si el servicio falla, se pierden frases. Descárgalo en Preferencias → Voz a texto.',
     'Match case':
         'Mayúsculas/minúsculas',
-    "Names, acronyms and technical terms, one per line, written the way you want them in the transcript. Optionally add a definition after a colon, for the summary:\n    OpenVINO: Intel's toolkit to run models on the NPU\n    Kubernetes\nWhisper uses the terms to spell them right (dictation, meetings and files); the LLM gets the terms and definitions with every summary.":
-        'Nombres, siglas y términos técnicos, uno por línea, escritos como los quieres en la transcripción. Opcionalmente agrega una definición después de dos puntos, para el resumen:\n    OpenVINO: toolkit de Intel para correr modelos en la NPU\n    Kubernetes\nWhisper usa los términos para escribirlos bien (dictado, reuniones y archivos); el LLM recibe los términos y definiciones con cada resumen.',
     'Next (Enter)':
         'Siguiente (Enter)',
     'No speech was found in the file':
@@ -660,4 +654,8 @@ ES.update({
         '{total} términos.',
     '⬆ Version {version} available':
         '⬆ Versión {version} disponible',
+    'Whisper is set to run on the NPU, which does not accept the vocabulary: Whisper will not use it (the summary still does). To use it, choose GPU as the Whisper device in Speech to text; the integrated GPU transcribes faster than real time, with higher power use.':
+        'Whisper está configurado en la NPU, que no acepta el vocabulario: Whisper no lo usará (el resumen sí). Para usarlo, elige GPU como dispositivo de Whisper en Voz a texto; la GPU integrada transcribe más rápido que el tiempo real, con mayor consumo de energía.',
+    'Words that Whisper tends to write wrong: names of people and companies, acronyms, technical terms. Write one per line, spelled exactly as you want it in the transcript.\n\nHow it is used: together with each phrase of audio, {app} gives Whisper this list as text heard just before it. Whisper then prefers these spellings when it hears something that sounds alike, for example «EBComm» instead of «Igicom», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper on the CPU or GPU and with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). Whisper on the NPU does not accept it yet (an OpenVINO limit).\n\nThe LLM also gets the list, so the summary writes the names correctly. Nothing in the transcript is replaced afterwards.':
+        'Palabras que Whisper suele escribir mal: nombres de personas y empresas, siglas, términos técnicos. Escribe una por línea, tal como la quieres en la transcripción.\n\nCómo se usa: junto con cada frase de audio, {app} le pasa a Whisper esta lista como si fuera texto dicho justo antes. Así Whisper prefiere estas formas de escribir cuando oye algo parecido, por ejemplo «EBComm» en vez de «Igicom», o «Kubernetes» en vez de «kaburn heats». También corrige pronunciaciones que nunca anotaste. Funciona en dictado, reuniones y archivos de audio/video, con Whisper local en CPU o GPU y con servidores o APIs que aceptan prompt (OpenAI, Groq, faster-whisper). Whisper en la NPU aún no lo acepta (límite de OpenVINO).\n\nEl LLM también recibe la lista, para que el resumen escriba bien los nombres. Después no se reemplaza nada en la transcripción.',
 })

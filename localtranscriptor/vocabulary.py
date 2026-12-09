@@ -72,9 +72,10 @@ def is_prompt_echo(text: str, prompt: str) -> bool:
 
 
 LLM_HEADER = {
-    "en": "USER VOCABULARY (names and terms as the user writes them; use it to fix what the transcript misheard):",
-    "es": "VOCABULARIO DEL USUARIO (nombres y términos como los escribe el usuario; úsalo para corregir lo que la "
-          "transcripción escuchó mal):",
+    "en": "USER VOCABULARY (names and terms spelled as the user writes them; use these spellings in the minutes, "
+          "also where the transcript misheard them):",
+    "es": "VOCABULARIO DEL USUARIO (nombres y términos escritos como los escribe el usuario; usa esta escritura en la "
+          "minuta, también donde la transcripción los escuchó mal):",
 }
 
 

@@ -113,8 +113,7 @@ def load_custom() -> list[dict]:
 
 def save_custom(items: list[dict]) -> None:
     PROMPTS_DIR.mkdir(parents=True, exist_ok=True)
-    clean = [{"id": d["id"], "name": d.get("name") or d["id"], "text": d["text"],
-              **({"context": d["context"]} if d.get("context", "").strip() else {})} for d in items]
+    clean = [{"id": d["id"], "name": d.get("name") or d["id"], "text": d["text"]} for d in items]
     _custom_file().write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -155,55 +154,24 @@ def raw_prompt(name: str, lang: str) -> str:
     return p.read_text(encoding="utf-8") if p.exists() else default_prompt(name, lang)
 
 
-def _builtin_context_file():
-    return PROMPTS_DIR / f"{BUILTIN}.context.md"
-
-
-def prompt_context(name: str) -> str:
-    """The prompt's own context (project, usual participants, glossary…), sent to the LLM with it."""
-    if name != BUILTIN:
-        for d in load_custom():
-            if d["id"] == name:
-                return d.get("context", "")
-        name = BUILTIN
-    f = _builtin_context_file()
-    return f.read_text(encoding="utf-8") if f.exists() else ""
-
-
-def save_builtin_context(text: str) -> None:
-    PROMPTS_DIR.mkdir(parents=True, exist_ok=True)
-    if text.strip():
-        _builtin_context_file().write_text(text, encoding="utf-8")
-    else:
-        _builtin_context_file().unlink(missing_ok=True)
-
-
-_CONTEXT_HEADER = {"en": "CONTEXT:", "es": "CONTEXTO:"}
-
-
 def load_prompt(name: str, lang: str, vocabulary: str = "") -> str:
     """Template ready for ``.format(transcript=...)``.
 
     It must contain ``{transcript}``; every other brace is escaped automatically. The
-    prompt's context and the user's vocabulary go right before the transcript.
+    user's vocabulary goes right before the transcript.
     """
     from ..vocabulary import llm_block
 
     text = raw_prompt(name, lang)
     if "{transcript}" not in text:
         text += f"\n\n{_TRANSCRIPT_HEADER.get(lang, 'TRANSCRIPT')}:\n{{transcript}}\n"
-    extra = []
-    ctx = prompt_context(name).strip()
-    if ctx:
-        extra.append(f"{_CONTEXT_HEADER.get(lang, 'CONTEXT:')}\n{ctx}")
-    if llm_block(vocabulary, lang):
-        extra.append(llm_block(vocabulary, lang))
-    if extra:
+    block = llm_block(vocabulary, lang)
+    if block:
         # Before the paragraph that holds {transcript} (usually its "TRANSCRIPT:" heading)
         i = text.index("{transcript}")
         cut = text.rfind("\n\n", 0, i)
         cut = cut + 2 if cut >= 0 else 0
-        text = text[:cut] + "\n\n".join(extra) + "\n\n" + text[cut:]
+        text = text[:cut] + block + "\n\n" + text[cut:]
     return text.replace("{", "{{").replace("}", "}}").replace("{{transcript}}", "{transcript}")
 
 

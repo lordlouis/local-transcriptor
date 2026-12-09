@@ -30,7 +30,7 @@ The interface is available in English and Spanish.
 | **Microphone off** | Detects software mute (key, GNOME), 0 % volume and hardware switches (dead signal). It blocks dictation, warns you and changes the tray icon. |
 | **Audio and video files** | *File → Transcribe audio or video file* (Ctrl+T) or drop the file on the window: mp3, m4a, wav, ogg, mp4, mkv, webm, mov… (FFmpeg via PyAV, bundled). Transcribed as fast as the hardware allows, with speaker identification, progress and cancel. |
 | **Edit transcripts** | Rename participants (also during a meeting: later phrases of that voice keep the name), edit the text live or afterwards, find and replace (Ctrl+F / Ctrl+H). |
-| **Vocabulary** | *Preferences → Vocabulary*: names, acronyms and terms, optionally with definitions. Whisper gets the terms so it spells them right; the LLM gets terms and definitions. Each prompt can also have its own context (project, participants, glossary). |
+| **Vocabulary** | *Preferences → Vocabulary*: names, acronyms and technical terms Whisper tends to write wrong. Whisper gets them with each phrase as preceding text and prefers those spellings (in a test with Spanish speech: 22 → 27 of 31 terms right); the summary uses them too. Works with Whisper on the CPU or GPU and with APIs that accept a prompt; not on the NPU (OpenVINO limit). |
 | **Endpoint for other programs** | Optional OpenAI-compatible API on `http://127.0.0.1:8182/v1/audio/transcriptions`, so Open WebUI, scripts or other apps can use the same Whisper (local connections only). |
 | **Light on memory** | The local model (~2 GB) is freed after 15 idle minutes and loads again in seconds when needed. |
 | **Past transcripts** | *File → Open transcript* (also opens the `.txt` files from the old `transcribir_sistema.py`). |
@@ -189,7 +189,7 @@ Everything is editable in *Settings → Preferences* and stored in
 | Engine | Local (Whisper in the app) or server/API: provider, URL, API key, model, local fallback |
 | Speech language | `es` (or auto-detect) |
 | Free the model's memory when idle | after 15 minutes (`stt.unload_after_min`, 0 = never) |
-| Vocabulary | `vocabulary`: one term per line, `term: definition` optional |
+| Vocabulary | `vocabulary`: one term per line |
 | Endpoint for other programs | off; port 8182 (`api_server`, `api_port`) |
 | Check for new versions | once a day (`check_updates`) |
 | Microphone, speech threshold, silences, max segment | default source, 0.5, 0.8 s / 0.6 s, 25 s |

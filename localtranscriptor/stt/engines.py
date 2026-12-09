@@ -155,7 +155,9 @@ class OpenVINOWhisper(STTEngine):
         else:
             raise RuntimeError(_("Could not load Whisper on {devices}: {error}", devices=candidates, error=last_exc))
         self.language = language
-        self._prompt_ok = True
+        # Whisper on the NPU (OpenVINO GenAI 2026.5) rejects any prompt: its decoder has a fixed
+        # KV cache. CPU and GPU accept it (tested: 22 -> 27 of 31 technical terms right).
+        self._prompt_ok = self.device != "NPU"
         self.name = f"Whisper OpenVINO ({self.device})"
         self._lock = threading.Lock()
         # Warm-up: the first NPU inference compiles kernels.
