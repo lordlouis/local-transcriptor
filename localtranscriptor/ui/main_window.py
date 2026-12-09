@@ -68,6 +68,17 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.mic_ind)
         bar.addStretch(1)
         bar.addWidget(self.lbl_engine)
+        # Progress while the speech engine loads; recording can start meanwhile.
+        self.load_bar = QProgressBar()
+        self.load_bar.setRange(0, 0)
+        self.load_bar.setFixedWidth(120)
+        self.load_bar.setMaximumHeight(14)
+        self.load_bar.setTextVisible(False)
+        self.load_bar.hide()
+        bar.addWidget(self.load_bar)
+        self._load_t0, self._load_eta = 0.0, 0.0
+        self._load_timer = QTimer(self, interval=500)
+        self._load_timer.timeout.connect(self._tick_load)
         root.addLayout(bar)
 
         meters = QHBoxLayout()
@@ -145,13 +156,6 @@ class MainWindow(QMainWindow):
         lbl_hw = QLabel(_("Accelerators: {devices}", devices=devs or "CPU"))
         lbl_hw.setToolTip(hw.summary())
         self.statusBar().addPermanentWidget(lbl_hw)
-        # Busy bar while the speech engine loads (the first NPU compile takes ~2 minutes)
-        self.load_bar = QProgressBar()
-        self.load_bar.setRange(0, 0)
-        self.load_bar.setMaximumWidth(140)
-        self.load_bar.setMaximumHeight(14)
-        self.load_bar.setTextVisible(False)
-        self.statusBar().addPermanentWidget(self.load_bar)
         self.file_bar = QProgressBar()
         self.file_bar.setMinimumWidth(380)
         self.file_bar.setMaximumHeight(16)
@@ -254,11 +258,12 @@ class MainWindow(QMainWindow):
             a.triggered.connect(lambda _c=False, r=replace: self.find_bar.open(r))
             self.addAction(a)
 
-        c.stt_loading.connect(lambda: (self.load_bar.show(), self.lbl_engine.setText(_("Engine: loading…"))))
-        c.stt_ready.connect(lambda n, d: self.lbl_engine.setText(_("Engine: {name}", name=n)))
-        c.stt_unloaded.connect(lambda: self.lbl_engine.setText(_("Engine: freed (loads when needed)")))
+        c.stt_loading.connect(self._on_stt_loading)
+        c.stt_ready.connect(self._on_stt_ready)
+        c.stt_unloaded.connect(lambda: (self.lbl_engine.setText(_("Engine: freed (loads when needed)")),
+                                        self.lbl_engine.setToolTip("")))
         for sig in (c.stt_ready, c.stt_error, c.model_missing):
-            sig.connect(lambda *_a: self.load_bar.hide())
+            sig.connect(lambda *_a: (self._load_timer.stop(), self.load_bar.hide()))
         c.stt_error.connect(lambda e: (self.lbl_engine.setText(_("Engine: error")),
                                        QMessageBox.warning(self, _("Speech engine"), e)))
         c.mic_state.connect(self.mic_ind.set_state)
@@ -274,6 +279,37 @@ class MainWindow(QMainWindow):
         c.diarization_missing.connect(self._offer_diarization)
         c.file_progress.connect(self._on_file_progress)
         self._on_mode(IDLE)
+
+    def _on_stt_loading(self, eta: float) -> None:
+        self._load_t0, self._load_eta = time.monotonic(), eta
+        self.load_bar.setRange(0, 0 if eta <= 0 else 100)
+        self.load_bar.show()
+        self.lbl_engine.setStyleSheet("color:#1565c0;")  # stands out until the engine is ready
+        self.lbl_engine.setToolTip(_("You can start a dictation or a meeting now: the audio is recorded and "
+                                     "transcribed as soon as the engine is ready."))
+        self._tick_load()
+        self._load_timer.start()
+
+    def _tick_load(self) -> None:
+        elapsed = time.monotonic() - self._load_t0
+        if self._load_eta > 0:
+            self.load_bar.setValue(min(95, int(100 * elapsed / self._load_eta)))
+            left = max(1, round(self._load_eta - elapsed))
+            text = (_("Engine: loading · about {n} s left", n=left) if elapsed < self._load_eta
+                    else _("Engine: loading · almost ready"))
+        else:
+            text = _("Engine: loading · {n} s", n=int(elapsed))
+        if self._mode in (DICTATION, MEETING, FILE):
+            text += " · " + _("recording, text comes when ready")
+        self.lbl_engine.setText(text)
+
+    def _on_stt_ready(self, name: str, device: str) -> None:
+        self.lbl_engine.setStyleSheet("color:palette(mid);")
+        self.lbl_engine.setText(_("Engine: {name}", name=name))
+        why = getattr(self.ctl.stt, "reason", "")
+        self.lbl_engine.setToolTip(
+            _("Whisper runs on the integrated GPU because the vocabulary has words: the NPU cannot use it. "
+              "With an empty vocabulary it runs on the NPU.") if why == "vocabulary" else "")
 
     def _on_level(self, ch: str, level: float, prob: float) -> None:
         (self.m_mic if ch == "mic" else self.m_sys).set_values(level, prob)

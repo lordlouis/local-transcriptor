@@ -163,9 +163,10 @@ class SettingsDialog(QDialog):
             "before it. Whisper then prefers these spellings when it hears something that sounds alike, for example "
             "«EBComm» instead of «Igicom», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations "
             "you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper and "
-            "with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). With an NPU, the device "
-            "AUTO splits Whisper: the NPU does the heavy part and the integrated GPU writes the text with this "
-            "list (the NPU alone cannot take it).\n\n"
+            "with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). On a computer with an NPU, "
+            "the device AUTO runs Whisper on the integrated GPU while this list has words (the NPU cannot take "
+            "it; in tests the integrated GPU was also faster and used less energy), and on the NPU when it is "
+            "empty.\n\n"
             "The LLM also gets the list, so the summary writes the names correctly. Nothing in the transcript is "
             "replaced afterwards.", app=APP_NAME))
         vhint.setWordWrap(True)
@@ -391,18 +392,27 @@ class SettingsDialog(QDialog):
     def _vocab_state(self) -> None:
         from ..vocabulary import whisper_usage
 
-        from ..stt.engines import integrated_gpu
+        from ..stt.engines import device_label, integrated_gpu
 
         local = self.cfg.stt.backend != "remote"
         dev = self.device.currentData() or "AUTO"
         devs = detect().ov_devices
-        # AUTO with an integrated GPU splits Whisper (encoder NPU, decoder GPU): the vocabulary works there.
-        on_npu = local and detect().best_stt_device(dev) == "NPU" and not (dev == "AUTO" and integrated_gpu(devs))
-        self.vocab_npu.setVisible(on_npu and bool(self.vocab.toPlainText().strip()))
-        self.vocab_npu.setText(_("Whisper is set to the NPU alone, which does not accept the vocabulary: Whisper "
-                                 "will not use it (the summary still does). To use it, choose AUTO as the Whisper "
-                                 "device in Speech to text: with an integrated GPU, the NPU keeps the heavy part and "
-                                 "the GPU writes the text with your vocabulary."))
+        has_words = bool(self.vocab.toPlainText().strip())
+        best = detect().best_stt_device(dev)
+        igpu = integrated_gpu(devs)
+        if local and has_words and best == "NPU" and dev == "AUTO" and igpu:
+            self.vocab_npu.setStyleSheet("color:palette(mid);")
+            self.vocab_npu.setText(_("With these words, Whisper runs on the {gpu} instead of the NPU. With an "
+                                     "empty list it goes back to the NPU.", gpu=device_label(igpu, devs)))
+            self.vocab_npu.show()
+        elif local and has_words and best == "NPU":
+            self.vocab_npu.setStyleSheet("color:#a15c00;")
+            self.vocab_npu.setText(_("Whisper is set to the NPU, which does not accept the vocabulary: Whisper "
+                                     "will not use it (the summary still does). To use it, choose AUTO or a GPU "
+                                     "as the Whisper device in Speech to text."))
+            self.vocab_npu.show()
+        else:
+            self.vocab_npu.hide()
 
         used, total = whisper_usage(self.vocab.toPlainText())
         if total and used < total:

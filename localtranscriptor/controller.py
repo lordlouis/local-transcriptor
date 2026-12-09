@@ -32,6 +32,41 @@ from .transcript import Segment, Transcript, content_text
 IDLE, DICTATION, MEETING, PROCESSING, FILE = "idle", "dictation", "meeting", "processing", "file"
 
 
+_LOAD_WAIT = 900  # seconds a phrase waits for the engine (the first NPU compile takes ~2 minutes)
+
+
+def _load_times() -> Path:
+    from .config import DATA_DIR
+
+    return DATA_DIR / "stt-load-times.json"
+
+
+def load_estimate(key: str) -> float:
+    """How long the last load of this model on this device took (0: never loaded, or remote)."""
+    import json
+
+    try:
+        return float(json.loads(_load_times().read_text()).get(key, 0)) if key else 0.0
+    except (OSError, ValueError, AttributeError):
+        return 0.0
+
+
+def save_load_time(key: str, seconds: float) -> None:
+    import json
+
+    try:
+        data = json.loads(_load_times().read_text())
+        data = data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        data = {}
+    data[key] = round(seconds, 1)
+    try:
+        _load_times().parent.mkdir(parents=True, exist_ok=True)
+        _load_times().write_text(json.dumps(data))
+    except OSError:
+        pass
+
+
 def _release_memory() -> None:
     """Give freed memory back to the system (glibc keeps it otherwise)."""
     import gc
@@ -63,7 +98,7 @@ def keep_user_names(segments: list, before: list[str], prefix: str, exclude: tup
 
 
 class Controller(QObject):
-    stt_loading = Signal()
+    stt_loading = Signal(float)  # expected seconds (0: unknown)
     stt_ready = Signal(str, str)  # name, device
     stt_error = Signal(str)
     stt_unloaded = Signal()  # freed after being idle; it loads again when needed
@@ -164,14 +199,25 @@ class Controller(QObject):
         return res
 
     def _stt_usable(self) -> bool:
-        """For start_*: the engine is loaded, or was freed when idle and loads again now."""
+        """For start_*: the engine is loaded, or is loading (now or again after being freed).
+
+        While it loads, audio is recorded as usual: its phrases wait for the engine and are
+        transcribed in order once it is ready, so nothing said meanwhile is lost.
+        """
         if self.stt is not None:
             return True
         if self._idle_unloaded:
-            self._wake_stt()  # audio is captured meanwhile; its phrases wait for the engine
-            return True
-        self.notify.emit(APP_NAME, _("The speech engine is still loading…"))
-        return False
+            self._wake_stt()
+        elif self._stt_loaded.is_set():  # the load finished without an engine (error or no model)
+            self.notify.emit(APP_NAME, _("The speech engine could not be loaded. Check Preferences → "
+                                         "Speech to text."))
+            return False
+        return True
+
+    def _wait_engine(self) -> None:
+        """Before finishing a recording: let the phrases queued while the engine loads get their turn."""
+        if self.stt is None:
+            self._stt_loaded.wait(_LOAD_WAIT)
 
     def _wake_stt(self) -> None:
         with self._stt_swap:
@@ -184,7 +230,7 @@ class Controller(QObject):
         self._last_use = time.monotonic()
         if self.stt is None:
             self._wake_stt()
-            if not self._stt_loaded.wait(300) or self.stt is None:
+            if not self._stt_loaded.wait(_LOAD_WAIT) or self.stt is None:
                 raise RuntimeError(_("The speech engine is not loaded"))
         return self.stt
 
@@ -216,18 +262,29 @@ class Controller(QObject):
     @staticmethod
     def _is_local(stt) -> bool:
         from .stt.engines import FallbackEngine, OpenVINOWhisper
-        from .stt.split import SplitWhisper
 
         # Remote engines hold almost no memory; a remote one with local backup does once the backup loaded.
-        return isinstance(stt, (OpenVINOWhisper, SplitWhisper)) or (isinstance(stt, FallbackEngine)
-                                                                     and stt.local is not None)
+        return isinstance(stt, OpenVINOWhisper) or (isinstance(stt, FallbackEngine) and stt.local is not None)
+
+    def _load_key(self) -> str:
+        from .stt.engines import stt_device
+
+        if self.cfg.stt.backend == "remote":
+            return ""
+        from .models import whisper_path
+
+        return f"{whisper_path(self.cfg).name}-{stt_device(self.cfg)[0]}"
 
     def _load_stt(self) -> None:
-        self.stt_loading.emit()
+        key = self._load_key()
+        self.stt_loading.emit(load_estimate(key))
         self.status.emit(_("Loading speech engine…"))
+        t0 = time.monotonic()
         try:
             self.stt = create_engine(self.cfg, self.status.emit)
             self._last_use = time.monotonic()
+            if key and getattr(self.stt, "device", "") and key.endswith("-" + self.stt.device):
+                save_load_time(key, self._last_use - t0)
             self.stt_ready.emit(self.stt.name, self.stt.device)
             self.status.emit(_("Ready · {engine}", engine=self.stt.name))
         except ModelMissing as exc:
@@ -314,7 +371,12 @@ class Controller(QObject):
         self._captures, self._segmenters = [cap], [seg]
         cap.start()
         self._set_mode(DICTATION)
-        self.notify.emit(_("Dictation"), _("Listening… press the shortcut again to finish"))
+        if self.stt is None:
+            self.notify.emit(_("Dictation"), _("Listening… The speech engine is still loading: your words are "
+                                               "kept and typed once it is ready. Press the shortcut again to "
+                                               "finish."))
+        else:
+            self.notify.emit(_("Dictation"), _("Listening… press the shortcut again to finish"))
 
     def stop_dictation(self) -> None:
         self._stop_captures()
@@ -323,10 +385,13 @@ class Controller(QObject):
         threading.Thread(target=self._finish_dictation, args=(futures,), daemon=True).start()
 
     def _finish_dictation(self, futures: list[Future]) -> None:
+        if futures and self.stt is None:
+            self.status.emit(_("Waiting for the speech engine to transcribe the dictation…"))
+        self._wait_engine()
         parts = []
         for f in futures:
             try:
-                t = f.result(timeout=120)
+                t = f.result(timeout=300)
                 if t:
                     parts.append(t)
             except Exception as exc:  # noqa: BLE001
@@ -407,16 +472,23 @@ class Controller(QObject):
             self._add_channel(ch, dev)
         self._set_mode(MEETING)
         self.status.emit(_("Recording meeting → {path}", path=self.transcript.path))
+        if self.stt is None:
+            self.notify.emit(APP_NAME, _("Recording. The speech engine is still loading: the audio is kept and "
+                                         "the text appears as soon as it is ready."))
 
     def _add_channel(self, ch: str, dev: str) -> None:
         a = self.cfg.audio
         ts_holder = {"t": None}
-        seg = VADSegmenter(
-            create_vad(),
-            lambda pcm, ch=ch: self._pending.append(
-                self._pipe_pool.submit(self._meeting_task, ch, pcm, ts_holder["t"], time.monotonic())),
-            threshold=a.vad_threshold, silence_sec=a.silence_sec, max_sec=a.max_segment_sec,
-        )
+        def on_phrase(pcm: bytes) -> None:
+            echo = None
+            if ch == "mic" and a.echo_filter:
+                # Scored now, against the system audio of these same seconds: the phrase may wait for
+                # the engine (still loading) longer than that history is kept.
+                echo = echo_score(pcm, time.monotonic(), self._system)
+            self._pending.append(self._pipe_pool.submit(self._meeting_task, ch, pcm, ts_holder["t"], echo))
+
+        seg = VADSegmenter(create_vad(), on_phrase, threshold=a.vad_threshold, silence_sec=a.silence_sec,
+                           max_sec=a.max_segment_sec)
         wd = SignalWatchdog(a.dead_signal_sec, self.mic.set_no_signal) if ch == "mic" else None
 
         def on_block(block):
@@ -459,13 +531,12 @@ class Controller(QObject):
             self.notify.emit(_("Speaker identification"), _("Speaker identification disabled: {error}",
                                                              error=str(exc)[:200]))
 
-    def _meeting_task(self, ch: str, pcm: bytes, ts: str | None, t_end: float | None = None) -> None:
+    def _meeting_task(self, ch: str, pcm: bytes, ts: str | None, echo: tuple[float, float] | None = None) -> None:
         ts = ts or dt.datetime.now().strftime("%H:%M:%S")
-        a = self.cfg.audio
         system_talking = False
-        if ch == "mic" and a.echo_filter and t_end is not None:
+        if echo is not None:
             # Without headphones the mic hears the speakers; Whisper turns that into phantom text.
-            corr, active = echo_score(pcm, t_end, self._system)
+            corr, active = echo
             system_talking = active >= 0.3
             if system_talking and corr >= 0.6:
                 self.echo_dropped += 1
@@ -601,6 +672,7 @@ class Controller(QObject):
 
     def _finish_meeting(self) -> None:
         self.status.emit(_("Processing pending segments…"))
+        self._wait_engine()
         for f in list(self._pending):
             try:
                 f.result(timeout=180)

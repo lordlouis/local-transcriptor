@@ -73,7 +73,6 @@ ES.update({
     "{state}. Dictation is not receiving audio.": "{state}. El dictado no está recibiendo voz.",
     "{state}. Turn it on to dictate.": "{state}. Actívalo para dictar.",
     "A meeting transcription is in progress.": "Hay una transcripción de reunión en curso.",
-    "The speech engine is still loading…": "El motor de voz aún se está cargando…",
     "Dictation": "Dictado",
     "Listening… press the shortcut again to finish": "Escuchando… pulsa el atajo de nuevo para terminar",
     "No speech detected": "No se detectó voz",
@@ -654,8 +653,32 @@ ES.update({
         '{total} términos.',
     '⬆ Version {version} available':
         '⬆ Versión {version} disponible',
-    'Whisper is set to the NPU alone, which does not accept the vocabulary: Whisper will not use it (the summary still does). To use it, choose AUTO as the Whisper device in Speech to text: with an integrated GPU, the NPU keeps the heavy part and the GPU writes the text with your vocabulary.':
-        'Whisper está configurado solo en la NPU, que no acepta el vocabulario: Whisper no lo usará (el resumen sí). Para usarlo, elige AUTO como dispositivo de Whisper en Voz a texto: con una GPU integrada, la NPU hace la parte pesada y la GPU escribe el texto con tu vocabulario.',
-    'Words that Whisper tends to write wrong: names of people and companies, acronyms, technical terms. Write one per line, spelled exactly as you want it in the transcript.\n\nHow it is used: together with each phrase of audio, {app} gives Whisper this list as text heard just before it. Whisper then prefers these spellings when it hears something that sounds alike, for example «EBComm» instead of «Igicom», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper and with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). With an NPU, the device AUTO splits Whisper: the NPU does the heavy part and the integrated GPU writes the text with this list (the NPU alone cannot take it).\n\nThe LLM also gets the list, so the summary writes the names correctly. Nothing in the transcript is replaced afterwards.':
-        'Palabras que Whisper suele escribir mal: nombres de personas y empresas, siglas, términos técnicos. Escribe una por línea, tal como la quieres en la transcripción.\n\nCómo se usa: junto con cada frase de audio, {app} le pasa a Whisper esta lista como si fuera texto dicho justo antes. Así Whisper prefiere estas formas de escribir cuando oye algo parecido, por ejemplo «EBComm» en vez de «Igicom», o «Kubernetes» en vez de «kaburn heats». También corrige pronunciaciones que nunca anotaste. Funciona en dictado, reuniones y archivos de audio/video, con Whisper local y con servidores o APIs que aceptan prompt (OpenAI, Groq, faster-whisper). Con NPU, el dispositivo AUTO divide Whisper: la NPU hace la parte pesada y la GPU integrada escribe el texto con esta lista (la NPU sola no puede recibirla).\n\nEl LLM también recibe la lista, para que el resumen escriba bien los nombres. Después no se reemplaza nada en la transcripción.',
+    'Engine: loading · about {n} s left':
+        'Motor: cargando · faltan unos {n} s',
+    'Engine: loading · almost ready':
+        'Motor: cargando · casi listo',
+    'Engine: loading · {n} s':
+        'Motor: cargando · {n} s',
+    'Listening… The speech engine is still loading: your words are kept and typed once it is ready. Press the shortcut again to finish.':
+        'Escuchando… El motor de voz aún se está cargando: lo que digas se guarda y se escribe en cuanto esté listo. Vuelve a pulsar el atajo para terminar.',
+    'Recording. The speech engine is still loading: the audio is kept and the text appears as soon as it is ready.':
+        'Grabando. El motor de voz aún se está cargando: el audio se guarda y el texto aparece en cuanto esté listo.',
+    'The speech engine could not be loaded. Check Preferences → Speech to text.':
+        'No se pudo cargar el motor de voz. Revisa Preferencias → Voz a texto.',
+    'Waiting for the speech engine to transcribe the dictation…':
+        'Esperando al motor de voz para transcribir el dictado…',
+    'Whisper is set to the NPU, which does not accept the vocabulary: Whisper will not use it (the summary still does). To use it, choose AUTO or a GPU as the Whisper device in Speech to text.':
+        'Whisper está configurado en la NPU, que no acepta el vocabulario: Whisper no lo usará (el resumen sí). Para usarlo, elige AUTO o una GPU como dispositivo de Whisper en Voz a texto.',
+    'Whisper runs on the integrated GPU because the vocabulary has words: the NPU cannot use it. With an empty vocabulary it runs on the NPU.':
+        'Whisper corre en la GPU integrada porque el vocabulario tiene palabras: la NPU no puede usarlo. Con el vocabulario vacío corre en la NPU.',
+    'With these words, Whisper runs on the {gpu} instead of the NPU. With an empty list it goes back to the NPU.':
+        'Con estas palabras, Whisper corre en la {gpu} en lugar de la NPU. Con la lista vacía vuelve a la NPU.',
+    'Words that Whisper tends to write wrong: names of people and companies, acronyms, technical terms. Write one per line, spelled exactly as you want it in the transcript.\n\nHow it is used: together with each phrase of audio, {app} gives Whisper this list as text heard just before it. Whisper then prefers these spellings when it hears something that sounds alike, for example «EBComm» instead of «Igicom», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper and with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). On a computer with an NPU, the device AUTO runs Whisper on the integrated GPU while this list has words (the NPU cannot take it; in tests the integrated GPU was also faster and used less energy), and on the NPU when it is empty.\n\nThe LLM also gets the list, so the summary writes the names correctly. Nothing in the transcript is replaced afterwards.':
+        'Palabras que Whisper suele escribir mal: nombres de personas y empresas, siglas, términos técnicos. Escribe una por línea, tal como la quieres en la transcripción.\n\nCómo se usa: junto con cada frase de audio, {app} le pasa a Whisper esta lista como si fuera texto dicho justo antes. Así Whisper prefiere estas formas de escribir cuando oye algo parecido, por ejemplo «EBComm» en vez de «Igicom», o «Kubernetes» en vez de «kaburn heats». También corrige pronunciaciones que nunca anotaste. Funciona en dictado, reuniones y archivos de audio/video, con Whisper local y con servidores o APIs que aceptan prompt (OpenAI, Groq, faster-whisper). En un equipo con NPU, el dispositivo AUTO corre Whisper en la GPU integrada mientras esta lista tenga palabras (la NPU no puede recibirla; en las pruebas la GPU integrada además fue más rápida y gastó menos energía), y en la NPU cuando está vacía.\n\nEl LLM también recibe la lista, para que el resumen escriba bien los nombres. Después no se reemplaza nada en la transcripción.',
+    'You can start a dictation or a meeting now: the audio is recorded and transcribed as soon as the engine is ready.':
+        'Ya puedes empezar un dictado o una reunión: el audio se graba y se transcribe en cuanto el motor esté listo.',
+    'recording, text comes when ready':
+        'grabando, el texto llega al estar listo',
+    'vocabulary':
+        'vocabulario',
 })
