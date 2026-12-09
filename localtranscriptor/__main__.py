@@ -14,16 +14,11 @@
 from __future__ import annotations
 
 import argparse
-import os
-import subprocess
 import sys
 from pathlib import Path
 
 from .i18n import set_language, tr as _
-from .platforms import IS_LINUX, default_shortcut
-
-TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
-
+from .platforms import default_shortcut
 
 def main() -> int:
     from .extras import activate
@@ -127,14 +122,6 @@ def llm_report(cfg, show_models: bool = True) -> int:
             shown = ", ".join(models[:6]) + (" …" if len(models) > 6 else "")
             print(f"    {prov.display_name:32} {shown}")
     return 0 if chosen else 1
-
-
-def _pip_install(pkgs: list[str], extra: list[str] | None = None) -> int:
-    cmd = [sys.executable, "-m", "pip", "install", *(extra or []), *pkgs]
-    if not os.access(sys.prefix, os.W_OK):  # system install (.deb in /opt, .pkg in /Applications)
-        cmd = ["pkexec" if IS_LINUX else "sudo", *cmd]
-    print("→", " ".join(cmd))
-    return subprocess.call(cmd)
 
 
 def _progress():

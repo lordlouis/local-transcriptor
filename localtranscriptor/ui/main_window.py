@@ -153,7 +153,7 @@ class MainWindow(QMainWindow):
         self.load_bar.setTextVisible(False)
         self.statusBar().addPermanentWidget(self.load_bar)
         self.file_bar = QProgressBar()
-        self.file_bar.setMaximumWidth(320)
+        self.file_bar.setMinimumWidth(380)
         self.file_bar.setMaximumHeight(16)
         self.file_bar.hide()
         self.statusBar().addPermanentWidget(self.file_bar)

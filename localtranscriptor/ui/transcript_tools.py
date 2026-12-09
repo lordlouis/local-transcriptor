@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QToolButton,
+    QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QToolButton,
     QWidget,
 )
 
@@ -58,8 +58,11 @@ class FindBar(QWidget):
         self.find_edit.setClearButtonEnabled(True)
         self.repl_edit = QLineEdit()
         self.repl_edit.setPlaceholderText(_("Replace with"))
-        self.case = QCheckBox(_("Match case"))
-        self.words = QCheckBox(_("Whole words"))
+        # Compact toggles (like editors' Aa / ab buttons), so both text fields keep their room
+        self.case = QToolButton(text="Aa", checkable=True, toolTip=_("Match case"))
+        self.words = QToolButton(text="«ab»", checkable=True, toolTip=_("Whole words"))
+        for e in (self.find_edit, self.repl_edit):
+            e.setMinimumWidth(150)
         prev, nxt = QToolButton(text="▲"), QToolButton(text="▼")
         prev.setToolTip(_("Previous (Shift+Enter)"))
         nxt.setToolTip(_("Next (Enter)"))

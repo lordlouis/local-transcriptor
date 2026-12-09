@@ -28,6 +28,11 @@ The interface is available in English and Spanish.
 | **Meeting / system audio** | Records your microphone and the audio output (Meet, Teams, Zoom…). It identifies speakers and saves `~/Transcripts/meeting_*.md` live. Without headphones, phrases your mic only picked up from the speakers are filtered out. |
 | **LLM minutes** | Detects which LLMs are installed and lists their providers and models. The summary streams in and replaces "Participant N" with real names. Besides the built-in minutes prompt (editable per language) you can create your own prompts and pick one in the window. |
 | **Microphone off** | Detects software mute (key, GNOME), 0 % volume and hardware switches (dead signal). It blocks dictation, warns you and changes the tray icon. |
+| **Audio and video files** | *File → Transcribe audio or video file* (Ctrl+T) or drop the file on the window: mp3, m4a, wav, ogg, mp4, mkv, webm, mov… (FFmpeg via PyAV, bundled). Transcribed as fast as the hardware allows, with speaker identification, progress and cancel. |
+| **Edit transcripts** | Rename participants (also during a meeting: later phrases of that voice keep the name), edit the text live or afterwards, find and replace (Ctrl+F / Ctrl+H). |
+| **Vocabulary** | *Preferences → Vocabulary*: names, acronyms and terms, optionally with definitions. Whisper gets the terms so it spells them right; the LLM gets terms and definitions. Each prompt can also have its own context (project, participants, glossary). |
+| **Endpoint for other programs** | Optional OpenAI-compatible API on `http://127.0.0.1:8182/v1/audio/transcriptions`, so Open WebUI, scripts or other apps can use the same Whisper (local connections only). |
+| **Light on memory** | The local model (~2 GB) is freed after 15 idle minutes and loads again in seconds when needed. |
 | **Past transcripts** | *File → Open transcript* (also opens the `.txt` files from the old `transcribir_sistema.py`). |
 
 ## Hardware placement
@@ -183,6 +188,10 @@ Everything is editable in *Settings → Preferences* and stored in
 | Device | AUTO (NPU → GPU → CPU) |
 | Engine | Local (Whisper in the app) or server/API: provider, URL, API key, model, local fallback |
 | Speech language | `es` (or auto-detect) |
+| Free the model's memory when idle | after 15 minutes (`stt.unload_after_min`, 0 = never) |
+| Vocabulary | `vocabulary`: one term per line, `term: definition` optional |
+| Endpoint for other programs | off; port 8182 (`api_server`, `api_port`) |
+| Check for new versions | once a day (`check_updates`) |
 | Microphone, speech threshold, silences, max segment | default source, 0.5, 0.8 s / 0.6 s, 25 s |
 | Speaker labels | "You" / "System" (or "Tú" / "Sistema" for Spanish speech) |
 | Dictation output and keyboard | type; layout detected from GNOME |
