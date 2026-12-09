@@ -112,7 +112,14 @@ class SettingsDialog(QDialog):
         f.addRow(_("Silence that ends a phrase (dictation)"), self.dsilence)
         f.addRow(_("Maximum segment length"), self.maxseg)
         f.addRow(_("Dead signal = mic off after"), self.dead)
-        f.addRow(self.diar)
+        diar_row = QHBoxLayout()
+        diar_row.addWidget(self.diar)
+        self.btn_diar = QPushButton()
+        self.btn_diar.clicked.connect(self._install_diarization)
+        diar_row.addWidget(self.btn_diar)
+        diar_row.addStretch(1)
+        self._diar_state()
+        f.addRow(diar_row)
         f.addRow(_("CPU threads for VAD/embeddings"), self.threads)
         f.addRow(_("Label for your voice"), self.mic_label)
         f.addRow(_("Label for system audio"), self.sys_label)
@@ -317,6 +324,21 @@ class SettingsDialog(QDialog):
         self._custom.remove(d)
         self._pcur = ""
         self._fill_prompts(P.BUILTIN)
+
+    def _diar_state(self) -> None:
+        from .. import extras
+
+        ok = extras.diarization_available()
+        self.btn_diar.setText(_("Installed ✔") if ok else
+                              _("Install speaker identification (~{mb} MB)…", mb=extras.DIARIZATION_MB))
+        self.btn_diar.setEnabled(not ok)
+
+    def _install_diarization(self) -> None:
+        from .extras_dialog import DiarizationInstallDialog
+
+        if DiarizationInstallDialog(self.cfg, self).exec():
+            self.diar.setChecked(True)
+        self._diar_state()
 
     def apply(self) -> bool:
         """Copy values into the config. Returns True if the STT engine must be reloaded."""

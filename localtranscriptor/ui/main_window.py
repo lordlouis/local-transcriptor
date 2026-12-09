@@ -7,8 +7,8 @@ import subprocess
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence, QTextCursor
 from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton, QSplitter, QTextBrowser,
-    QToolButton, QVBoxLayout, QWidget,
+    QCheckBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
+    QSplitter, QStackedWidget, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
 )
 
 from .. import APP_NAME, desktop
@@ -19,6 +19,7 @@ from ..platforms import shortcut_label
 from ..transcript import CONTENT, Segment, Transcript
 from .icons import state_icon
 from .llm_panel import LLMPanel
+from .transcript_tools import FindBar, SpeakersDialog
 from .widgets import LevelMeter, MicIndicator
 
 SPEAKER_COLORS = ["#4f8cff", "#e67e22", "#16a085", "#c0392b", "#8e44ad", "#2c3e50", "#d35400", "#27ae60"]
@@ -82,15 +83,32 @@ class MainWindow(QMainWindow):
         self.lbl_file.setStyleSheet("font-weight:600;")
         self.btn_clear = QToolButton(text=_("Clear"))
         self.btn_copy = QToolButton(text=_("Copy"))
+        self.btn_speakers = QToolButton(text=_("Participants…"))
+        self.btn_speakers.setToolTip(_("Rename the participants"))
+        self.btn_edit = QToolButton(text=_("Edit"))
+        self.btn_edit.setCheckable(True)
+        self.btn_edit.setToolTip(_("Edit the transcript text (also while recording)"))
+        self.btn_find = QToolButton(text=_("Find…"))
+        self.btn_find.setToolTip(_("Find and replace (Ctrl+F, Ctrl+H)"))
         hdr.addWidget(self.lbl_file)
         hdr.addStretch(1)
-        hdr.addWidget(self.btn_copy)
-        hdr.addWidget(self.btn_clear)
+        for b in (self.btn_speakers, self.btn_edit, self.btn_find, self.btn_copy, self.btn_clear):
+            hdr.addWidget(b)
         ll.addLayout(hdr)
         self.view = QTextBrowser()
         self.view.setOpenExternalLinks(True)
         self.view.setStyleSheet("font-size:14px;")
-        ll.addWidget(self.view)
+        self.editor = QPlainTextEdit()
+        self.editor.setStyleSheet("font-size:14px;")
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.view)
+        self.stack.addWidget(self.editor)
+        self.find_bar = FindBar(lambda: self.stack.currentWidget())
+        self.find_bar.hide()
+        ll.addWidget(self.find_bar)
+        ll.addWidget(self.stack)
+        self._edit_tr: Transcript | None = None
+        self._edit_seen = 0
         split.addWidget(left)
 
         right = QWidget()
@@ -168,7 +186,16 @@ class MainWindow(QMainWindow):
         self.btn_cancel.clicked.connect(c.cancel_summary)
         self.btn_open.clicked.connect(self._open_file)
         self.btn_clear.clicked.connect(self.view.clear)
-        self.btn_copy.clicked.connect(lambda: self._copy(self.view.toPlainText()))
+        self.btn_copy.clicked.connect(lambda: self._copy(self.stack.currentWidget().toPlainText()))
+        self.btn_speakers.clicked.connect(self._edit_speakers)
+        self.btn_edit.toggled.connect(self._toggle_edit)
+        self.btn_find.clicked.connect(lambda: self.find_bar.open())
+        self.find_bar.want_edit.connect(lambda: self.btn_edit.setChecked(True))
+        self.find_bar.message.connect(lambda m: self.statusBar().showMessage(m, 5000))
+        for seq, replace in ((QKeySequence.Find, False), (QKeySequence.Replace, True), (QKeySequence("Ctrl+H"), True)):
+            a = QAction(self, shortcut=seq)
+            a.triggered.connect(lambda _c=False, r=replace: self.find_bar.open(r))
+            self.addAction(a)
 
         c.stt_loading.connect(lambda: (self.load_bar.show(), self.lbl_engine.setText(_("Engine: loading…"))))
         c.stt_ready.connect(lambda n, d: self.lbl_engine.setText(_("Engine: {name}", name=n)))
@@ -186,6 +213,7 @@ class MainWindow(QMainWindow):
         c.summary_done.connect(self._on_sum_done)
         c.summary_error.connect(self._on_sum_error)
         c.speakers_changed.connect(self._rerender)
+        c.diarization_missing.connect(self._offer_diarization)
         self._on_mode(IDLE)
 
     def _on_level(self, ch: str, level: float, prob: float) -> None:
@@ -204,6 +232,10 @@ class MainWindow(QMainWindow):
                 f'{html.escape(s.text)}</p>')
 
     def _on_segment(self, s: Segment) -> None:
+        if self._edit_tr is not None and s.channel != "dictation":
+            # Editing while recording: new phrases are added at the end of the editor.
+            self._edit_seen += 1
+            self.editor.appendPlainText(s.line())
         sb = self.view.verticalScrollBar()
         at_bottom = sb.value() >= sb.maximum() - 30
         self.view.moveCursor(QTextCursor.End)
@@ -217,6 +249,58 @@ class MainWindow(QMainWindow):
         if tr:
             self.view.setHtml("".join(self._seg_html(s) for s in tr.segments))
             self.view.moveCursor(QTextCursor.End)
+
+    # ------------------------------------------------------------ editing
+    def _current_tr(self) -> Transcript | None:
+        return self.ctl.transcript or self.ctl.last_transcript
+
+    def _edit_speakers(self) -> None:
+        tr = self._current_tr()
+        if tr is None:
+            QMessageBox.information(self, APP_NAME, _("There is no transcript yet."))
+            return
+        if self._edit_tr is not None:
+            self.btn_edit.setChecked(False)  # save the text edits first
+        dlg = SpeakersDialog(tr, self)
+        if not dlg.exec() or not dlg.mapping():
+            return
+        with self.ctl._lock:
+            tr.rename_speakers(dlg.mapping(), remember=tr is self.ctl.transcript)
+            if tr is not self.ctl.transcript:
+                tr.rewrite()
+        if tr is self.ctl.transcript:
+            tr.rewrite()
+        self._speaker_colors.clear()
+        self._rerender()
+
+    def _toggle_edit(self, on: bool) -> None:
+        if on:
+            tr = self._current_tr()
+            if tr is None:
+                self.btn_edit.setChecked(False)
+                QMessageBox.information(self, APP_NAME, _("There is no transcript yet."))
+                return
+            with self.ctl._lock:
+                self._edit_tr, self._edit_seen = tr, len(tr.segments)
+                self.editor.setPlainText(tr.edited_text())
+            self.stack.setCurrentWidget(self.editor)
+            self.btn_edit.setText(_("Save edits"))
+            self.editor.setFocus()
+            return
+        tr, self._edit_tr = self._edit_tr, None
+        self.stack.setCurrentWidget(self.view)
+        self.btn_edit.setText(_("Edit"))
+        if tr is None:
+            return
+        labels = (self.cfg.mic_label, *(c["you"] for c in CONTENT.values()))
+        with self.ctl._lock:
+            late = tr.segments[self._edit_seen:]  # arrived after the editor last saw them
+            tr.apply_edit(self.editor.toPlainText(), labels)
+            tr.segments += late
+            tr.rewrite()
+        self._speaker_colors.clear()
+        self._rerender()
+        self.statusBar().showMessage(_("Transcript saved to {path}", path=tr.path), 6000)
 
     def refresh_shortcuts(self) -> None:
         """Show the configured global shortcuts on the buttons (also after GNOME Settings changed them)."""
@@ -255,14 +339,33 @@ class MainWindow(QMainWindow):
         self.btn_dict.setStyleSheet("font-weight:600; padding:0 16px;" + (red if mode == DICTATION else ""))
         self.btn_meet.setStyleSheet("font-weight:600; padding:0 16px;" + (red if mode == MEETING else ""))
         if mode == MEETING and self.ctl.transcript:
+            if self.btn_edit.isChecked():
+                self.btn_edit.setChecked(False)  # save edits of the previous transcript
             self.view.clear()
+            self.summary.clear()  # the previous meeting's summary
             self._speaker_colors.clear()
             self.lbl_file.setText("● " + _("Recording · {file}", file=self.ctl.transcript.path.name))
         elif mode == PROCESSING:
+            if self.btn_edit.isChecked():
+                self.btn_edit.setChecked(False)  # save before the speakers are re-clustered
             self.lbl_file.setText(_("Processing…"))
         elif mode == IDLE:
             tr = self.ctl.last_transcript
             self.lbl_file.setText(_("Transcript · {file}", file=tr.path.name) if tr else _("Live transcript"))
+
+    def _offer_diarization(self) -> None:
+        from .. import extras
+
+        if QMessageBox.question(
+                self, _("Speaker identification"),
+                _("Speaker identification is turned on but not installed, so this meeting labels the system "
+                  "audio as «{system}». Install it now (~{mb} MB)? The meeting keeps recording meanwhile.",
+                  system=self.cfg.system_label, mb=extras.DIARIZATION_MB)) != QMessageBox.Yes:
+            return
+        from .extras_dialog import DiarizationInstallDialog
+
+        if DiarizationInstallDialog(self.cfg, self).exec():
+            self.ctl.load_diarization()
 
     def _on_sum_start(self, label: str) -> None:
         self.summary.setPlainText(_("Generating with {llm}…", llm=label) + "\n\n")

@@ -42,6 +42,7 @@ class Transcript:
         self.lang = lang
         self.segments: list[Segment] = []
         self.summary: str = ""
+        self.aliases: dict[str, str] = {}  # speaker renamed by the user: applies to later segments too
         out = Path(out_dir).expanduser()
         out.mkdir(parents=True, exist_ok=True)
         self.path = out / f"{content_text(lang, kind)}_{self.started:%Y-%m-%d_%H-%M-%S}.md"
@@ -57,7 +58,7 @@ class Transcript:
         path = Path(path)
         tr = cls.__new__(cls)
         tr.started = dt.datetime.fromtimestamp(path.stat().st_mtime)
-        tr.kind, tr.lang, tr.path, tr._fh, tr.segments = "meeting", "en", path, None, []
+        tr.kind, tr.lang, tr.path, tr._fh, tr.segments, tr.aliases = "meeting", "en", path, None, [], {}
         content = path.read_text(encoding="utf-8")
         if content.startswith(f"# {CONTENT['es']['transcript']}"):
             tr.lang = "es"
@@ -74,20 +75,52 @@ class Transcript:
         return f"# {content_text(self.lang, 'transcript')} · {self.started:%Y-%m-%d %H:%M}\n\n"
 
     def add(self, seg: Segment) -> None:
+        seg.speaker = self.aliases.get(seg.speaker, seg.speaker)
         self.segments.append(seg)
         if self._fh is None:
+            new = not self.path.exists() or self.path.stat().st_size == 0
             self._fh = open(self.path, "a", encoding="utf-8")
-            self._fh.write(self._header())
+            if new:  # after a rewrite() the header is already there
+                self._fh.write(self._header())
         self._fh.write(seg.line() + "  \n")
         self._fh.flush()
 
     def text(self) -> str:
         return "\n".join(s.line() for s in self.segments)
 
-    def rename_speakers(self, mapping: dict[str, str]) -> None:
+    def rename_speakers(self, mapping: dict[str, str], remember: bool = False) -> None:
+        """Rename speakers. ``remember``: also rename later segments (renamed by the user while recording)."""
+        mapping = {k: v for k, v in mapping.items() if v and k != v}
         for s in self.segments:
             if s.speaker in mapping:
                 s.speaker = mapping[s.speaker]
+        if remember:
+            for k, v in list(self.aliases.items()):  # A→B then B→C: A→C
+                if v in mapping:
+                    self.aliases[k] = mapping[v]
+            self.aliases.update(mapping)
+
+    def edited_text(self) -> str:
+        return "\n".join(s.line() for s in self.segments)
+
+    def apply_edit(self, text: str, mic_labels: tuple[str, ...]) -> None:
+        """Replace the segments with the user's edited text ("[hh:mm:ss] [Speaker] text" per line).
+
+        A line without that shape continues the previous segment. Voice data (embeddings)
+        is kept when a segment keeps its time and speaker.
+        """
+        old = {(s.ts, s.speaker): s for s in self.segments}
+        out: list[Segment] = []
+        for line in text.splitlines():
+            m = self._LINE.match(line.rstrip())
+            if m:
+                ts, spk, body = m.groups()
+                prev = old.get((ts, spk))
+                ch = prev.channel if prev else ("mic" if spk in mic_labels else "system")
+                out.append(Segment(ts, ch, spk, body, prev.emb if prev else None, prev.dur if prev else 0.0))
+            elif line.strip() and out:
+                out[-1].text = (out[-1].text + " " + line.strip()).strip()
+        self.segments = [s for s in out if s.text]
 
     def speakers(self) -> list[str]:
         seen: dict[str, None] = {}

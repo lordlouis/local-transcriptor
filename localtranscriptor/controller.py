@@ -30,6 +30,22 @@ from .transcript import Segment, Transcript, content_text
 IDLE, DICTATION, MEETING, PROCESSING = "idle", "dictation", "meeting", "processing"
 
 
+def keep_user_names(segments: list, before: list[str], prefix: str, exclude: tuple[str, ...] = ()) -> None:
+    """After re-clustering, give each new "Participant N" the name the user typed for most of its segments."""
+    import re
+    from collections import Counter
+
+    generic = re.compile(rf"^{re.escape(prefix)} \d+$")
+    votes: dict[str, Counter] = {}
+    for s, old in zip(segments, before):
+        if generic.match(s.speaker) and not generic.match(old) and old not in exclude:
+            votes.setdefault(s.speaker, Counter())[old] += 1
+    names = {label: c.most_common(1)[0][0] for label, c in votes.items()}
+    for s in segments:
+        if s.speaker in names:
+            s.speaker = names[s.speaker]
+
+
 class Controller(QObject):
     stt_loading = Signal()
     stt_ready = Signal(str, str)  # name, device
@@ -47,6 +63,7 @@ class Controller(QObject):
     summary_done = Signal(str, str)  # minutes, file path
     summary_error = Signal(str)
     speakers_changed = Signal()
+    diarization_missing = Signal()  # enabled, but torch/speechbrain are not installed
 
     def __init__(self, cfg: AppConfig):
         super().__init__()
@@ -210,7 +227,12 @@ class Controller(QObject):
         self.transcript = Transcript(self.cfg.output_path, "meeting", self.cfg.content_language)
         self._pending = []
         if self.cfg.diarization.enabled and self._speaker_id is None:
-            threading.Thread(target=self._load_diarization, daemon=True).start()
+            from .extras import diarization_available
+
+            if diarization_available():
+                threading.Thread(target=self._load_diarization, daemon=True).start()
+            else:
+                self.diarization_missing.emit()
 
         system_dev = devices.resolve_monitor(a.system_sink)
         channels = [("system", system_dev)] if system_dev else []
@@ -266,6 +288,11 @@ class Controller(QObject):
     def _capture_error(self, err: str) -> None:
         self.notify.emit(_("Audio capture failed"), err[:300])
 
+    def load_diarization(self) -> None:
+        """Load speaker identification now (it was just installed): later segments get speakers."""
+        if self._speaker_id is None:
+            threading.Thread(target=self._load_diarization, daemon=True).start()
+
     def _load_diarization(self) -> None:
         try:
             from .stt.diarization import SpeakerIdentifier
@@ -276,9 +303,10 @@ class Controller(QObject):
                 str(self.cfg.ecapa_path), d.speaker_threshold, threads=self.cfg.cpu_threads,
                 prefix=content_text(self.cfg.content_language, "participant"))
             self.status.emit(_("Speaker identification ready"))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - this meeting goes on without it (the setting is kept)
             self.status.emit(_("Speaker identification disabled: {error}", error=exc))
-            self.cfg.diarization.enabled = False
+            self.notify.emit(_("Speaker identification"), _("Speaker identification disabled: {error}",
+                                                             error=str(exc)[:200]))
 
     def _meeting_task(self, ch: str, pcm: bytes, ts: str | None, t_end: float | None = None) -> None:
         ts = ts or dt.datetime.now().strftime("%H:%M:%S")
@@ -338,8 +366,10 @@ class Controller(QObject):
         if self._speaker_id is not None:
             from .stt.diarization import consolidate
 
-            n = consolidate(tr.segments, self.cfg.diarization.cluster_distance,
-                            content_text(tr.lang, "participant"))
+            prefix = content_text(tr.lang, "participant")
+            before = [s.speaker for s in tr.segments]
+            n = consolidate(tr.segments, self.cfg.diarization.cluster_distance, prefix)
+            keep_user_names(tr.segments, before, prefix, (self.cfg.system_label, self.cfg.mic_label))
             if n:
                 self.status.emit(_("Merged into {n} participants", n=n))
                 self.speakers_changed.emit()
