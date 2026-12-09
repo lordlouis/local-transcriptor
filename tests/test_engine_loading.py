@@ -85,3 +85,22 @@ def test_failed_load_refuses_to_record(monkeypatch, tmp_path):
     _C, ctl = _controller(monkeypatch, tmp_path, create)
     ctl._load_stt()
     assert ctl.stt is None and not ctl._stt_usable()
+
+
+def test_dictation_not_typed_into_own_window(monkeypatch, tmp_path):
+    from concurrent.futures import Future
+
+    def create(cfg, on_status=None):
+        raise RuntimeError("unused")
+
+    C, ctl = _controller(monkeypatch, tmp_path, create)
+    sent = []
+    monkeypatch.setattr(C, "deliver", lambda text, mode, *a: sent.append(mode) or mode)
+    ctl.stt = object()  # loaded
+    ctl.cfg.dictation.output = "type"
+    for active in (True, False):
+        ctl.own_window_active = active
+        f = Future()
+        f.set_result("hola")
+        ctl._finish_dictation([f])
+    assert sent == ["clipboard", "type"]

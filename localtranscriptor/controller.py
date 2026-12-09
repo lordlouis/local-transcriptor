@@ -136,6 +136,7 @@ class Controller(QObject):
         self._llm: LLMClient | None = None
         self._summary_cancelled = False
         self.summary_notes = ""  # extra instructions for the LLM, typed in the window
+        self.own_window_active = False  # set by app.py: one of this app's windows has the keyboard focus
         self._file_cancel = False
         self.api = None  # server.TranscriptionServer while the endpoint is on
         self._stt_loaded = threading.Event()
@@ -401,7 +402,14 @@ class Controller(QObject):
         self.mic.set_no_signal(False)
         if text:
             d = self.cfg.dictation
-            how = deliver(text, d.output, d.xkb_layout, d.xkb_variant)
+            output = d.output
+            if self.own_window_active and output != "clipboard":
+                # Typed into this app's own window, the keystrokes would press its buttons (a space
+                # clicks the focused one) instead of reaching another application.
+                output = "clipboard"
+                self.status.emit(_("This window had the focus: the dictation was copied to the clipboard "
+                                   "instead of typed"))
+            how = deliver(text, output, d.xkb_layout, d.xkb_variant)
             self.segment.emit(Segment(dt.datetime.now().strftime("%H:%M:%S"), "dictation", _("Dictation"), text))
             self.dictation_done.emit(text, how)
         else:
