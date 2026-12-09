@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import html
 import subprocess
+import threading
 import time
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction, QKeySequence, QTextCursor
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
     QSplitter, QStackedWidget, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
@@ -27,6 +28,8 @@ SPEAKER_COLORS = ["#4f8cff", "#e67e22", "#16a085", "#c0392b", "#8e44ad", "#2c3e5
 
 
 class MainWindow(QMainWindow):
+    update_found = Signal(object)  # updates.Release, from a worker thread
+
     def __init__(self, ctl: Controller, on_settings):
         super().__init__()
         self.ctl = ctl
@@ -154,6 +157,14 @@ class MainWindow(QMainWindow):
         self.file_bar.setMaximumHeight(16)
         self.file_bar.hide()
         self.statusBar().addPermanentWidget(self.file_bar)
+        self.btn_update = QToolButton()
+        self.btn_update.setStyleSheet("color:#0a7d2c; font-weight:600;")
+        self.btn_update.hide()
+        self.statusBar().addPermanentWidget(self.btn_update)
+        self._release = None
+        self.btn_update.clicked.connect(self._open_release)
+        self.update_found.connect(self._on_update)
+        QTimer.singleShot(90_000, self._auto_check_updates)  # not during startup
         self.setAcceptDrops(True)  # drop an audio or video file to transcribe it
 
         m = self.menuBar().addMenu(_("&File"))
@@ -185,6 +196,42 @@ class MainWindow(QMainWindow):
         from .about_dialog import AboutDialog
 
         AboutDialog(self).exec()
+
+    # ------------------------------------------------------------ updates
+    def _auto_check_updates(self) -> None:
+        from .. import updates
+
+        QTimer.singleShot(6 * 3600 * 1000, self._auto_check_updates)  # long-running sessions
+        if not self.cfg.check_updates or time.time() - self.cfg.update_checked < updates.CHECK_EVERY:
+            return
+
+        def work():
+            try:
+                rel = updates.latest()
+            except Exception as exc:  # noqa: BLE001 - offline: try again another day
+                print(f"[updates] {exc}")
+                return
+            self.cfg.update_checked = time.time()
+            self.cfg.save()
+            if updates.is_newer(rel.version):
+                self.update_found.emit(rel)
+
+        threading.Thread(target=work, name="updates", daemon=True).start()
+
+    def _on_update(self, rel) -> None:
+        self._release = rel
+        self.btn_update.setText(_("⬆ Version {version} available", version=rel.version))
+        self.btn_update.setToolTip(_("Open the download page"))
+        self.btn_update.show()
+        if rel.version != self.cfg.update_notified:
+            self.cfg.update_notified = rel.version
+            self.cfg.save()
+            self.ctl.notify.emit(APP_NAME, _("Version {version} is available. Download it from Help → About.",
+                                             version=rel.version))
+
+    def _open_release(self) -> None:
+        if self._release:
+            QDesktopServices.openUrl(QUrl(self._release.url))
 
     # ------------------------------------------------------------ signals
     def _connect(self) -> None:

@@ -246,6 +246,9 @@ class SettingsDialog(QDialog):
                                port=self.api_port.value()))
         self.api_port.valueChanged.connect(lambda _v: api_text())
         api_text()
+        self.chk_updates = QCheckBox(_("Check for new versions once a day (one anonymous request to GitHub)"))
+        self.chk_updates.setChecked(cfg.check_updates)
+        f.addRow(self.chk_updates)
         f.addRow(self.api_on)
         f.addRow(_("Port"), self.api_port)
         f.addRow(api_info)
@@ -446,6 +449,7 @@ class SettingsDialog(QDialog):
         c.ui_language = self.ui_lang.currentData()
         c.start_hidden = self.hidden.isChecked()
         c.api_server, c.api_port = self.api_on.isChecked(), self.api_port.value()
+        c.check_updates = self.chk_updates.isChecked()
         desktop.set_autostart(self.autostart.isChecked())
         if self.gnome:  # only when the user changed it (don't rewrite special keys Qt can't edit)
             for action, edit, before in (("dictate", self.key_dict, self._keys0[0]),

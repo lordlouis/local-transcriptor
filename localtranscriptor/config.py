@@ -102,6 +102,9 @@ class AppConfig:
     # Names and terms, one per line ("term" or "term: definition"): see vocabulary.py
     vocabulary: str = ""
     # OpenAI-compatible endpoint for other programs (server.py), on 127.0.0.1 only
+    check_updates: bool = True  # ask GitHub once a day whether there is a newer release
+    update_checked: float = 0.0  # time of the last check
+    update_notified: str = ""  # last version announced in a notification (once per version)
     api_server: bool = False
     api_port: int = 8182
     ui_language: str = "auto"  # auto | en | es
