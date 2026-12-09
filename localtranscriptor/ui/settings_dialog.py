@@ -1,6 +1,7 @@
 """Preferences dialog."""
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QInputDialog, QKeySequenceEdit, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
@@ -221,6 +222,25 @@ class SettingsDialog(QDialog):
         lbl = QLabel(note)
         lbl.setWordWrap(True)
         f.addRow(lbl)
+        self.api_on = QCheckBox(_("Let other programs on this computer use the speech engine"))
+        self.api_on.setChecked(cfg.api_server)
+        self.api_port = QSpinBox()
+        self.api_port.setRange(1024, 65535)
+        self.api_port.setValue(cfg.api_port)
+        api_info = QLabel()
+        api_info.setWordWrap(True)
+        api_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+
+        def api_text():
+            api_info.setText(_("OpenAI-compatible API at http://127.0.0.1:{port}/v1 (audio/transcriptions), for "
+                               "example for Open WebUI, scripts or another dictation app. Only this computer can "
+                               "connect; requests wait their turn with dictation and meetings.",
+                               port=self.api_port.value()))
+        self.api_port.valueChanged.connect(lambda _v: api_text())
+        api_text()
+        f.addRow(self.api_on)
+        f.addRow(_("Port"), self.api_port)
+        f.addRow(api_info)
         tabs.addTab(sysw, _("System"))
 
         # --- LLM prompts: the built-in minutes (per content language) and the user's own
@@ -416,6 +436,7 @@ class SettingsDialog(QDialog):
         c.llm.use_goose_secrets = self.secrets.isChecked()
         c.ui_language = self.ui_lang.currentData()
         c.start_hidden = self.hidden.isChecked()
+        c.api_server, c.api_port = self.api_on.isChecked(), self.api_port.value()
         desktop.set_autostart(self.autostart.isChecked())
         if self.gnome:  # only when the user changed it (don't rewrite special keys Qt can't edit)
             for action, edit, before in (("dictate", self.key_dict, self._keys0[0]),

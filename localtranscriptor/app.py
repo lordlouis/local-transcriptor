@@ -89,6 +89,7 @@ def run(argv: list[str]) -> int:
         if dlg.exec():
             if dlg.apply():
                 ctl.reload_stt()
+            ctl.apply_api_server()
             if cfg.ui_language != lang0:
                 QMessageBox.information(win, APP_NAME, _("The interface language changes after restarting {app}.",
                                                         app=APP_NAME))

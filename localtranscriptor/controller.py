@@ -85,6 +85,7 @@ class Controller(QObject):
         self._llm: LLMClient | None = None
         self._summary_cancelled = False
         self._file_cancel = False
+        self.api = None  # server.TranscriptionServer while the endpoint is on
         self._system = SystemActivity()
         self.echo_dropped = 0
         self._level_t: dict[str, float] = {}
@@ -95,6 +96,46 @@ class Controller(QObject):
     def start(self) -> None:
         self.mic.start()
         threading.Thread(target=self._load_stt, name="stt-load", daemon=True).start()
+        self.apply_api_server()
+
+    # ------------------------------------------------------------ endpoint for other programs
+    def apply_api_server(self) -> None:
+        """Start, stop or move the OpenAI-compatible endpoint to match the settings."""
+        from .server import TranscriptionServer, points_at
+
+        want = self.cfg.api_server and self.cfg.api_port
+        if self.api is not None and (not want or self.api.port != self.cfg.api_port):
+            self.api.close()
+            self.api = None
+        if not want or self.api is not None:
+            return
+        if self.cfg.stt.backend == "remote" and points_at(self.cfg.stt.remote_url, self.cfg.api_port):
+            self.notify.emit(APP_NAME, _("The endpoint for other programs was not started: the speech engine is set "
+                                         "to that same address, and it would call itself."))
+            return
+        try:
+            self.api = TranscriptionServer(self.cfg.api_port, self._api_transcribe)
+            self.status.emit(_("Endpoint for other programs: {url}", url=self.api.url))
+        except OSError as exc:
+            self.notify.emit(APP_NAME, _("Port {port} is in use; the endpoint for other programs was not started "
+                                         "({error}).", port=self.cfg.api_port, error=exc))
+
+    def _api_transcribe(self, pcm: bytes, language: str | None, prompt: str):
+        from .vocabulary import is_prompt_echo, whisper_prompt
+
+        for _i in range(600):  # the engine may still be loading (NPU compile)
+            if self.stt is not None:
+                break
+            time.sleep(0.5)
+        else:
+            raise RuntimeError(_("The speech engine is not loaded"))
+        lang = language or self.cfg.stt.language
+        prompt = prompt or whisper_prompt(self.cfg.vocabulary, lang or self.cfg.content_language)
+        res = self.stt.transcribe(pcm, lang, prompt)
+        if prompt and is_prompt_echo(res.text, prompt):
+            res.text = ""
+        res.text = clean_text(res.text)
+        return res
 
     def _load_stt(self) -> None:
         self.stt_loading.emit()
@@ -117,6 +158,8 @@ class Controller(QObject):
         threading.Thread(target=self._load_stt, daemon=True).start()
 
     def shutdown(self) -> None:
+        if self.api is not None:
+            self.api.close()
         self._stop_captures()
         self.mic.stop()
         if self._llm:

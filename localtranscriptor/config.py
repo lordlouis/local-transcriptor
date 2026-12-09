@@ -100,6 +100,9 @@ class AppConfig:
     dictation: DictationConfig = field(default_factory=DictationConfig)
     # Names and terms, one per line ("term" or "term: definition"): see vocabulary.py
     vocabulary: str = ""
+    # OpenAI-compatible endpoint for other programs (server.py), on 127.0.0.1 only
+    api_server: bool = False
+    api_port: int = 8182
     ui_language: str = "auto"  # auto | en | es
     output_dir: str = ""  # "" = ~/Transcripts (English) or ~/Transcripciones (Spanish)
     models_dir: str = ""  # "" = ~/.local/share/local-transcriptor/models
