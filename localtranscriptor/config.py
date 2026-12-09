@@ -35,6 +35,7 @@ class STTConfig:
     remote_api_key: str = ""
     # If the server or API fails, transcribe with the local Whisper (when it is downloaded).
     fallback_local: bool = True
+    unload_after_min: int = 15  # free the local model's memory after N idle minutes (0 = keep it loaded)
     language: str = "es"  # Whisper language code; "" = auto-detect
 
 

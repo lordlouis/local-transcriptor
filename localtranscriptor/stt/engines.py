@@ -54,10 +54,27 @@ def _device_properties(device: str) -> dict:
     return {}
 
 
-def compile_cache_dir() -> Path:
+def compile_cache_dir(model_path: str | None = None, device: str | None = None) -> Path:
+    """<data>/openvino-cache/<model>-<device>: one folder each, so stale blobs can be removed."""
     from ..config import DATA_DIR
 
-    return DATA_DIR / "openvino-cache"
+    root = DATA_DIR / "openvino-cache"
+    return root / f"{Path(model_path).name}-{device}" if model_path and device else root
+
+
+def _clean_cache(cache: Path, before: float | None = None) -> None:
+    """Remove compiled blobs: the old flat layout (one folder for everything, up to ~2 GB per
+    compile kept forever), or this folder's files older than ``before`` (left by a recompile)."""
+    root = compile_cache_dir()
+    targets = [p for p in root.glob("*") if p.is_file()]  # flat layout of 0.2.x
+    if before is not None:
+        targets += [p for p in cache.glob("*") if p.is_file() and p.stat().st_mtime < before]
+    for p in targets:
+        try:
+            p.chmod(0o600)  # OpenVINO writes them read-only
+            p.unlink()
+        except OSError:
+            pass
 
 
 _COMPILE = (
@@ -74,8 +91,10 @@ def _precompile(model_path: str, device: str, on_status=None) -> None:
     when the cache is valid and compiles when it is not (new model, driver or
     OpenVINO), so this process then always loads from the cache (~2 s).
     """
-    cache = compile_cache_dir()
+    cache = compile_cache_dir(model_path, device)
     cache.mkdir(parents=True, exist_ok=True)
+    _clean_cache(cache)
+    started = time.time()
     with tempfile.TemporaryFile("w+") as err:
         # Plain python, also on Windows: compiling needs no window.
         proc = subprocess.Popen([sys.executable, "-c", _COMPILE, model_path, device, str(cache)],
@@ -98,6 +117,8 @@ def _precompile(model_path: str, device: str, on_status=None) -> None:
             err.seek(0)
             lines = err.read().strip().splitlines()
             raise RuntimeError(lines[-1] if lines else f"exit {proc.returncode}")
+        if any(p.stat().st_mtime >= started for p in cache.glob("*.blob")):
+            _clean_cache(cache, before=started - 1)  # it compiled: the previous blobs are stale
 
 
 def _no_window() -> dict:
@@ -123,8 +144,9 @@ class OpenVINOWhisper(STTEngine):
                     _precompile(model_path, dev, on_status)
                     if on_status:
                         on_status(_("Loading speech engine…"))
-                self.pipe = ov_genai.WhisperPipeline(model_path, device=dev, CACHE_DIR=str(compile_cache_dir()),
-                                                     **_device_properties(dev))
+                # CPU compiles in a second or two: a cache there only fills the disk.
+                cache = {"CACHE_DIR": str(compile_cache_dir(model_path, dev))} if dev in ("NPU", "GPU") else {}
+                self.pipe = ov_genai.WhisperPipeline(model_path, device=dev, **cache, **_device_properties(dev))
                 self.device = dev
                 self.load_seconds = time.time() - t0
                 break
@@ -167,6 +189,10 @@ class OpenVINOWhisper(STTEngine):
             dt = time.time() - t0
         text = res.texts[0] if hasattr(res, "texts") else str(res)
         return STTResult(text.strip(), dt, len(audio) / 16000)
+
+    def close(self) -> None:
+        with self._lock:  # after a transcription in progress
+            self.pipe = None
 
 
 class RemoteWhisper(STTEngine):
@@ -309,6 +335,10 @@ def create_engine(app_cfg: AppConfig, on_status=None) -> STTEngine:
             p.label if p.id != "custom" else _("Remote STT service"))
         eng = RemoteWhisper(cfg.remote_url, cfg.language, remote.resolve_key(cfg.remote_api_key),
                             remote.model_for(cfg), name)
+        if cfg.fallback_local and not whisper_ready(app_cfg) and on_status:
+            on_status(_("Local Whisper is set as the backup, but its model is not downloaded: if the service fails, "
+                        "phrases are lost. Download it in Preferences → Speech to text."))
+            time.sleep(4)  # leave it on screen before "Ready"
         return FallbackEngine(eng, local) if cfg.fallback_local else eng
     return local()
 

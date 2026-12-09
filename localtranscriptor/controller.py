@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 from pathlib import Path
+import sys
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -31,6 +32,20 @@ from .transcript import Segment, Transcript, content_text
 IDLE, DICTATION, MEETING, PROCESSING, FILE = "idle", "dictation", "meeting", "processing", "file"
 
 
+def _release_memory() -> None:
+    """Give freed memory back to the system (glibc keeps it otherwise)."""
+    import gc
+
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            import ctypes
+
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except OSError:
+            pass
+
+
 def keep_user_names(segments: list, before: list[str], prefix: str, exclude: tuple[str, ...] = ()) -> None:
     """After re-clustering, give each new "Participant N" the name the user typed for most of its segments."""
     import re
@@ -51,6 +66,7 @@ class Controller(QObject):
     stt_loading = Signal()
     stt_ready = Signal(str, str)  # name, device
     stt_error = Signal(str)
+    stt_unloaded = Signal()  # freed after being idle; it loads again when needed
     model_missing = Signal(str)  # expected model path
     mic_state = Signal(object)  # devices.MicState
     level = Signal(str, float, float)  # channel, level 0..1, speech prob
@@ -86,6 +102,12 @@ class Controller(QObject):
         self._summary_cancelled = False
         self._file_cancel = False
         self.api = None  # server.TranscriptionServer while the endpoint is on
+        self._stt_loaded = threading.Event()
+        self._stt_swap = threading.Lock()  # loading / unloading the engine
+        self._idle_unloaded = False
+        self._last_use = time.monotonic()
+        self._busy = 0  # transcriptions running right now
+        self._busy_lock = threading.Lock()
         self._system = SystemActivity()
         self.echo_dropped = 0
         self._level_t: dict[str, float] = {}
@@ -96,6 +118,7 @@ class Controller(QObject):
     def start(self) -> None:
         self.mic.start()
         threading.Thread(target=self._load_stt, name="stt-load", daemon=True).start()
+        threading.Thread(target=self._idle_watch, name="idle", daemon=True).start()
         self.apply_api_server()
 
     # ------------------------------------------------------------ endpoint for other programs
@@ -123,25 +146,86 @@ class Controller(QObject):
     def _api_transcribe(self, pcm: bytes, language: str | None, prompt: str):
         from .vocabulary import is_prompt_echo, whisper_prompt
 
-        for _i in range(600):  # the engine may still be loading (NPU compile)
-            if self.stt is not None:
-                break
-            time.sleep(0.5)
-        else:
-            raise RuntimeError(_("The speech engine is not loaded"))
         lang = language or self.cfg.stt.language
         prompt = prompt or whisper_prompt(self.cfg.vocabulary, lang or self.cfg.content_language)
-        res = self.stt.transcribe(pcm, lang, prompt)
+        with self._busy_lock:
+            self._busy += 1
+        try:
+            if self.stt is None and not self._idle_unloaded:  # first load (NPU compile) still running
+                self._stt_loaded.wait(600)
+            res = self._engine().transcribe(pcm, lang, prompt)
+        finally:
+            with self._busy_lock:
+                self._busy -= 1
+            self._last_use = time.monotonic()
         if prompt and is_prompt_echo(res.text, prompt):
             res.text = ""
         res.text = clean_text(res.text)
         return res
+
+    def _stt_usable(self) -> bool:
+        """For start_*: the engine is loaded, or was freed when idle and loads again now."""
+        if self.stt is not None:
+            return True
+        if self._idle_unloaded:
+            self._wake_stt()  # audio is captured meanwhile; its phrases wait for the engine
+            return True
+        self.notify.emit(APP_NAME, _("The speech engine is still loading…"))
+        return False
+
+    def _wake_stt(self) -> None:
+        with self._stt_swap:
+            if self.stt is None and self._idle_unloaded:
+                self._idle_unloaded = False
+                threading.Thread(target=self._load_stt, name="stt-load", daemon=True).start()
+
+    def _engine(self):
+        """The engine for one transcription, loading it again if it was freed (waits up to 5 minutes)."""
+        self._last_use = time.monotonic()
+        if self.stt is None:
+            self._wake_stt()
+            if not self._stt_loaded.wait(300) or self.stt is None:
+                raise RuntimeError(_("The speech engine is not loaded"))
+        return self.stt
+
+    def _idle_watch(self) -> None:
+        """Free the local model's memory (about 2 GB) after some minutes without use."""
+        while True:
+            time.sleep(30)
+            self._maybe_unload()
+
+    def _maybe_unload(self) -> bool:
+        minutes = self.cfg.stt.unload_after_min
+        if (minutes <= 0 or self.stt is None or self.mode != IDLE or self._busy
+                or time.monotonic() - self._last_use < minutes * 60 or not self._is_local(self.stt)):
+            return False
+        with self._stt_swap:
+            if self._busy or self.mode != IDLE or self.stt is None:
+                return False
+            stt, self.stt = self.stt, None
+            self._stt_loaded.clear()
+            self._idle_unloaded = True
+        stt.close()
+        del stt
+        _release_memory()
+        self.stt_unloaded.emit()
+        self.status.emit(_("Speech engine freed from memory after {n} minutes without use; it loads again when "
+                           "needed", n=minutes))
+        return True
+
+    @staticmethod
+    def _is_local(stt) -> bool:
+        from .stt.engines import FallbackEngine, OpenVINOWhisper
+
+        # Remote engines hold almost no memory; a remote one with local backup does once the backup loaded.
+        return isinstance(stt, OpenVINOWhisper) or (isinstance(stt, FallbackEngine) and stt.local is not None)
 
     def _load_stt(self) -> None:
         self.stt_loading.emit()
         self.status.emit(_("Loading speech engine…"))
         try:
             self.stt = create_engine(self.cfg, self.status.emit)
+            self._last_use = time.monotonic()
             self.stt_ready.emit(self.stt.name, self.stt.device)
             self.status.emit(_("Ready · {engine}", engine=self.stt.name))
         except ModelMissing as exc:
@@ -150,11 +234,16 @@ class Controller(QObject):
         except Exception as exc:  # noqa: BLE001
             self.stt_error.emit(str(exc))
             self.status.emit(_("STT error: {error}", error=exc))
+        finally:
+            self._stt_loaded.set()  # wake whoever waits, loaded or not
 
     def reload_stt(self) -> None:
-        if self.stt:
-            self.stt.close()
-            self.stt = None
+        with self._stt_swap:
+            self._idle_unloaded = False
+            self._stt_loaded.clear()
+            if self.stt:
+                self.stt.close()
+                self.stt = None
         threading.Thread(target=self._load_stt, daemon=True).start()
 
     def shutdown(self) -> None:
@@ -202,8 +291,7 @@ class Controller(QObject):
             self.notify.emit(APP_NAME, _("A meeting transcription is in progress."))
 
     def start_dictation(self) -> None:
-        if self.stt is None:
-            self.notify.emit(APP_NAME, _("The speech engine is still loading…"))
+        if not self._stt_usable():
             return
         if self._mic_off_guard():
             return
@@ -259,9 +347,15 @@ class Controller(QObject):
         """Whisper with the user's vocabulary; output that only repeats the vocabulary is dropped."""
         from .vocabulary import is_prompt_echo, whisper_prompt
 
-        assert self.stt
         prompt = whisper_prompt(self.cfg.vocabulary, self.cfg.stt.language or self.cfg.content_language)
-        res = self.stt.transcribe(pcm, self.cfg.stt.language, prompt)
+        with self._busy_lock:
+            self._busy += 1
+        try:
+            res = self._engine().transcribe(pcm, self.cfg.stt.language, prompt)
+        finally:
+            with self._busy_lock:
+                self._busy -= 1
+            self._last_use = time.monotonic()
         if prompt and is_prompt_echo(res.text, prompt):
             res.text = ""
         return res
@@ -276,8 +370,7 @@ class Controller(QObject):
             self.notify.emit(APP_NAME, _("Finish the current dictation first."))
 
     def start_meeting(self, include_mic: bool = True) -> None:
-        if self.stt is None:
-            self.notify.emit(APP_NAME, _("The speech engine is still loading…"))
+        if not self._stt_usable():
             return
         a = self.cfg.audio
         self.transcript = Transcript(self.cfg.output_path, "meeting", self.cfg.content_language)
@@ -405,8 +498,7 @@ class Controller(QObject):
         if self.mode != IDLE:
             self.notify.emit(APP_NAME, _("Finish the current recording first."))
             return
-        if self.stt is None:
-            self.notify.emit(APP_NAME, _("The speech engine is still loading…"))
+        if not self._stt_usable():
             return
         self._file_cancel = False
         self.transcript = Transcript(self.cfg.output_path, "file", self.cfg.content_language, source=path)

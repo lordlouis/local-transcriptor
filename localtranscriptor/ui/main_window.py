@@ -209,6 +209,7 @@ class MainWindow(QMainWindow):
 
         c.stt_loading.connect(lambda: (self.load_bar.show(), self.lbl_engine.setText(_("Engine: loading…"))))
         c.stt_ready.connect(lambda n, d: self.lbl_engine.setText(_("Engine: {name}", name=n)))
+        c.stt_unloaded.connect(lambda: self.lbl_engine.setText(_("Engine: freed (loads when needed)")))
         for sig in (c.stt_ready, c.stt_error, c.model_missing):
             sig.connect(lambda *_a: self.load_bar.hide())
         c.stt_error.connect(lambda e: (self.lbl_engine.setText(_("Engine: error")),

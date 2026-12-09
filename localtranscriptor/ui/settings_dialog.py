@@ -84,6 +84,14 @@ class SettingsDialog(QDialog):
         f.addRow(_("Models folder"), _path_row(self.models_dir))
         f.addRow(QLabel(_("If the model is not downloaded, {app} will offer to download it.", app=APP_NAME)))
         f.addRow(_("Speech language"), self.language)
+        self.unload = QSpinBox()
+        self.unload.setRange(0, 24 * 60)
+        self.unload.setSuffix(" min")
+        self.unload.setSpecialValueText(_("never"))
+        self.unload.setValue(cfg.stt.unload_after_min)
+        self.unload.setToolTip(_("The model takes about 2 GB of memory. Freed, it loads again in a few seconds the "
+                                 "next time you dictate or record; audio is captured meanwhile, nothing is lost."))
+        f.addRow(_("Free memory when idle for"), self.unload)
         tabs.addTab(stt, _("Speech to text"))
 
         # --- Audio
@@ -412,6 +420,7 @@ class SettingsDialog(QDialog):
         c.models_dir = self.models_dir.text().strip()
         self.engine.apply(c.stt)
         c.stt.device = self.device.currentData()
+        c.stt.unload_after_min = self.unload.value()
         c.stt.model_path = self.model_path.text().strip()
         lang = self.language.currentData() if self.language.currentText() == self.language.itemText(
             self.language.currentIndex()) else self.language.currentText().strip()
