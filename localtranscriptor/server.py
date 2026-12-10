@@ -70,10 +70,18 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _error(self, code: int, message: str) -> None:
+        # Read a small unread body first: closing a socket with data still unread makes Windows reset the
+        # connection, and the client then sees a broken connection instead of this answer.
+        size = int(self.headers.get("Content-Length") or 0) if not getattr(self, "_body_read", False) else 0
+        if 0 < size <= 8 * 1024 * 1024:
+            self.rfile.read(size)
+        elif size:
+            self.close_connection = True
         self._send(code, {"error": {"message": message, "type": "invalid_request_error" if code < 500
                                     else "server_error"}})
 
     def _allowed(self) -> bool:
+        self._body_read = False  # one handler serves every request of a kept-alive connection
         # Only programs on this computer: refuse web pages (they send Origin) and DNS rebinding (Host).
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
         if host and host not in _LOCAL_HOSTS:
@@ -106,6 +114,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._error(413 if size else 411, "the file is too large" if size else "Content-Length is required")
             return
         body = self.rfile.read(size)
+        self._body_read = True
         fields, upload = parse_multipart(self.headers.get("Content-Type", ""), body)
         if not upload or not upload[1]:
             self._error(400, "send the audio as the multipart field 'file'")
