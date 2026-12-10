@@ -132,10 +132,13 @@ def test_engine_loading_indicator(app, window):
     assert "vocabulary" in win.lbl_engine.toolTip()
 
 
-def test_every_preference_explains_itself(app):
+def test_every_preference_explains_itself(app, monkeypatch):
     from PySide6.QtWidgets import QLabel
 
+    from localtranscriptor.audio import devices
     from localtranscriptor.config import AppConfig
+
+    monkeypatch.setattr(devices, "list_sources", lambda: [])  # no PulseAudio on CI runners
     from localtranscriptor.ui.settings_dialog import SettingsDialog
 
     d = SettingsDialog(AppConfig())
