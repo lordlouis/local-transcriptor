@@ -456,6 +456,8 @@ class SettingsDialog(QDialog):
         c.audio.dictation_silence_sec = self.dsilence.value()
         c.audio.max_segment_sec = self.maxseg.value()
         c.audio.dead_signal_sec = self.dead.value()
+        if self.diar.isChecked() != c.diarization.enabled:
+            c.diarization.user_set = True
         c.diarization.enabled = self.diar.isChecked()
         c.cpu_threads = self.threads.value()
         c.dictation.output = self.output.currentData()

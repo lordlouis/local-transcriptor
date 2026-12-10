@@ -24,20 +24,37 @@ La interfaz está en inglés y en español.
 
 | Función | Cómo |
 |---|---|
-| **Dictado** a cualquier ventana | Atajo global, hablas, atajo otra vez. Las frases se transcriben *mientras* hablas, así que el texto sale casi al instante. Se escribe con `dotool`/`ydotool` o se copia al portapapeles. |
+| **Dictado** a cualquier ventana | Atajo global, hablas, atajo otra vez. Las frases se transcriben *mientras* hablas, así que el texto sale casi al instante. Se escribe con `dotool`/`ydotool` o se copia al portapapeles. Si la ventana de esta app tiene el foco, el texto solo se muestra ahí (escribirlo en ella pulsaría sus botones). |
 | **Reunión / audio del sistema** | Captura tu micrófono y la salida de audio (Meet, Teams, Zoom…). Identifica hablantes y guarda `~/Transcripciones/reunion_*.md` en vivo. Sin audífonos, filtra las frases que tu micrófono solo captó de las bocinas. |
 | **Minuta con LLM** | Detecta los LLM instalados y muestra sus proveedores y modelos. La minuta aparece en streaming y reemplaza "Participante N" por nombres reales. Además del prompt de minuta incluido (editable por idioma) puedes crear tus propios prompts y elegir uno en la ventana. |
 | **Micrófono apagado** | Detecta mute por software (tecla, GNOME), volumen 0 % e interruptor físico (señal nula). Bloquea el dictado, avisa y cambia el icono. |
+| **Archivos de audio y video** | *Archivo → Transcribir archivo de audio o video* (Ctrl+T) o arrastra el archivo a la ventana: mp3, m4a, wav, ogg, mp4, mkv, webm, mov… (FFmpeg vía PyAV, incluido). Se transcribe tan rápido como permita el hardware, con identificación de hablantes, progreso y cancelar. |
+| **Editar transcripciones** | Renombra participantes (también durante la reunión: las siguientes frases de esa voz conservan el nombre), edita el texto en vivo o después con deshacer/rehacer, buscar y reemplazar (Ctrl+F / Ctrl+H). |
+| **Instrucciones para el resumen** | Un campo sobre el resumen recibe indicaciones adicionales para el LLM (de qué trató la reunión, en qué enfocarse, el formato). Se envían con la transcripción, también en el resumen automático, hasta que las borres. El resumen tiene botón para copiarlo (Markdown). |
+| **Sin esperar al motor** | Los dictados y reuniones pueden empezar mientras el motor de voz aún carga: el audio se guarda y se transcribe en orden en cuanto está listo. La ventana muestra el avance y un estimado basado en la carga anterior. |
+| **Vocabulario** | *Preferencias → Vocabulario*: nombres, siglas y términos técnicos que Whisper suele escribir mal. Whisper los recibe con cada frase como texto previo y prefiere esas formas de escribir (en una prueba con voz en español: de 22 a 27 de 31 términos correctos); el resumen también los usa, con una definición opcional por término (`término: definición`). Whisper lee unos 600 caracteres de términos (la pestaña dice cuántos caben). La NPU no acepta prompt (límite de OpenVINO), así que con el dispositivo AUTO Whisper corre en la GPU integrada mientras el vocabulario tenga palabras, y en la NPU cuando está vacío: ver [Reparto de hardware](#reparto-de-hardware). Las palabras que suenan como otras comunes (p. ej. «CLABE» / «clave») pueden salir como la común; el resumen las corrige. |
+| **Endpoint para otros programas** | API opcional compatible con OpenAI en `http://127.0.0.1:8182/v1/audio/transcriptions`, para que Open WebUI, scripts u otras apps usen el mismo Whisper (solo conexiones locales). |
+| **Ligera en memoria** | El modelo local (~2 GB) se libera tras 15 minutos sin uso y vuelve a cargar en segundos cuando se necesita. |
 | **Transcripciones anteriores** | *Archivo → Abrir transcripción* (también abre los `.txt` del antiguo `transcribir_sistema.py`). |
 
 ## Reparto de hardware
 
 | Carga | Dispositivo |
 |---|---|
-| Whisper (OpenVINO INT8) | NPU → iGPU → CPU (automático o elegido en Preferencias) |
+| Whisper (OpenVINO INT8) | AUTO: la NPU; la GPU integrada mientras el vocabulario tenga palabras; si no, CPU. Una GPU NVIDIA dedicada no se usa por defecto (con OpenVINO fue más lenta que el tiempo real). La ventana muestra el dispositivo en uso. |
 | Silero VAD | CPU, ONNX Runtime con 1 hilo (~0,1 ms por bloque de 32 ms) |
 | Huellas de voz ECAPA (opcional) | CPU con hilos limitados, en paralelo con la NPU |
 | LLM | el sistema elegido (llama.cpp/Ollama en dGPU, nube…) |
+
+Medido en un Core Ultra 7 255H conectado a la corriente (13 frases en español, large-v3-turbo INT8):
+
+| Whisper en | Velocidad (× tiempo real) | Energía extra por minuto de audio | Memoria | Vocabulario |
+|---|---|---|---|---|
+| NPU | 0,32 | ~120–200 J | 1,6 GB | no se usa |
+| GPU integrada | 0,06 | ~65 J | 0,7–0,9 GB | se usa (27/31 términos) |
+| CPU | 0,52 | ~530 J | 2,1 GB | se usa |
+
+En una reunión real Whisper solo trabaja en ráfagas, así que en cualquiera de los dos suma de 1 a 3 W a la laptop.
 
 En lugar de Whisper dentro de la app, el motor puede ser un **servidor o API** con el endpoint
 `/v1/audio/transcriptions` compatible con OpenAI: un servidor Whisper en este equipo compartido
@@ -69,7 +86,7 @@ En la ventana principal cambias sistema, proveedor y modelo cuando quieras. Los 
 Descarga el `.deb` de [Releases](https://github.com/lordlouis/local-transcriptor/releases) y ejecuta:
 
 ```bash
-sudo apt install ./local-transcriptor_0.2.0_amd64.deb
+sudo apt install ./local-transcriptor_0.3.0_amd64.deb
 ```
 
 El paquete es ligero (~15 MB): trae la app, [uv](https://docs.astral.sh/uv/) y una lista de versiones fijas
@@ -87,8 +104,8 @@ La primera vez que abres Local Transcriptor, un asistente:
 3. muestra los LLM detectados para que elijas uno,
 4. ofrece crear los atajos globales y el autoarranque de tu usuario.
 
-La identificación de hablantes es opcional e instala torch y torchaudio para CPU (~1,2 GB). Sólo
-hace eso: no descarga Whisper. Con `--ecapa-path` reutilizas un modelo ECAPA que ya tengas.
+La identificación de hablantes viene activada, pero sus paquetes (torch y torchaudio para CPU, ~1,2 GB)
+no vienen en el instalador: la primera reunión ofrece instalarlos. Solo instala eso: no descarga Whisper. Con `--ecapa-path` reutilizas un modelo ECAPA que ya tengas.
 
 ```bash
 local-transcriptor setup --diarization [--ecapa-path ~/modelos/ecapa-voxceleb]
@@ -183,9 +200,15 @@ Todo se edita en *Ajustes → Preferencias* y se guarda en
 |---|---|
 | Idioma de la interfaz | el del sistema (inglés o español) |
 | Modelo Whisper / ruta propia / carpeta de modelos | `whisper-large-v3-turbo-int8-ov` en `~/.local/share/local-transcriptor/models` |
-| Dispositivo | AUTO (NPU → GPU → CPU) |
+| Dispositivo | AUTO (NPU; GPU integrada mientras el vocabulario tenga palabras; CPU) |
 | Motor | Local (Whisper en la app) o servidor/API: proveedor, URL, API key, modelo, respaldo local |
 | Idioma del habla | `es` (o detección automática) |
+| Liberar la memoria del modelo sin uso | tras 15 minutos (`stt.unload_after_min`, 0 = nunca) |
+| Vocabulario | `vocabulary`: un término por línea |
+| Endpoint para otros programas | apagado; puerto 8182 (`api_server`, `api_port`) |
+| Buscar versiones nuevas | una vez al día (`check_updates`) |
+| Identificación de hablantes en el audio del sistema | activada (`diarization.enabled`); sus paquetes se instalan la primera vez |
+| Resumen automático al terminar una reunión | activado (`llm.auto_summary`) |
 | Micrófono, umbral de voz, silencios, fragmento máximo | fuente predeterminada, 0,5, 0,8 s / 0,6 s, 25 s |
 | Etiquetas de hablantes | "Tú" / "Sistema" (o "You" / "System" si hablas en inglés) |
 | Salida del dictado y teclado | escribir; distribución detectada de GNOME |
@@ -215,6 +238,15 @@ Variables de entorno:
 make install-dev     # instalación editable con pytest
 make test
 make deb             # dist/local-transcriptor_<versión>_amd64.deb
+```
+
+Las pruebas de punta a punta meten voces sintéticas a la app como micrófono y audio del sistema, y corren
+el Whisper real de esta máquina (dictado, reuniones con eco, cinco formatos de archivo, el endpoint, la
+liberación de memoria). Se omiten salvo que se activen:
+
+```bash
+COQUI_TOS_AGREED=1 python tests/e2e/make_voices.py   # una vez: voces de Coqui XTTS, ~5 minutos
+LT_E2E=1 python -m pytest tests/e2e -v                # LT_E2E_MODEL=<carpeta> para otro modelo
 ```
 
 Al subir una etiqueta `vX.Y.Z` a GitHub, `.github/workflows/release.yml` corre las

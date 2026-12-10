@@ -56,6 +56,9 @@ class AudioConfig:
 @dataclass
 class DiarizationConfig:
     enabled: bool = True
+    # True once the user set "enabled" in Preferences. Versions before 0.3 turned it off by
+    # themselves when the extra packages were missing; such configs are switched back on.
+    user_set: bool = False
     speaker_threshold: float = 0.40
     cluster_distance: float = 0.58
     model_dir: str = ""  # "" = <models_dir>/ecapa-voxceleb (downloaded on demand)
@@ -158,6 +161,8 @@ class AppConfig:
         if CONFIG_FILE.exists():
             try:
                 _merge(cfg, json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
+                if not cfg.diarization.enabled and not cfg.diarization.user_set:
+                    cfg.diarization.enabled = True  # turned off by an older version, not by the user
             except (json.JSONDecodeError, OSError) as exc:  # corrupt config: keep defaults
                 print(f"[{APP_ID}] invalid config, using defaults: {exc}")
         return cfg

@@ -194,3 +194,16 @@ def test_custom_prompts(tmp_path, monkeypatch):
     assert "RENAMES" in prompts.load_prompt("p-deleted", "en")  # deleted prompt -> minutes
     repl, text = prompts.parse_summary("- task one\n- task two")
     assert repl == {} and text.startswith("- task one")
+
+
+def test_speaker_id_turned_off_by_old_versions_is_back_on(tmp_path, monkeypatch):
+    import json
+
+    from localtranscriptor import config
+
+    f = tmp_path / "config.json"
+    monkeypatch.setattr(config, "CONFIG_FILE", f)
+    f.write_text(json.dumps({"diarization": {"enabled": False}}))  # 0.2.x, extras were missing
+    assert config.AppConfig.load().diarization.enabled
+    f.write_text(json.dumps({"diarization": {"enabled": False, "user_set": True}}))  # the user's choice
+    assert not config.AppConfig.load().diarization.enabled
