@@ -54,7 +54,7 @@ def _controller(monkeypatch, tmp_path, create):
 def test_phrases_wait_for_the_first_load(monkeypatch, tmp_path):
     from localtranscriptor.stt.engines import STTEngine, STTResult
 
-    gate = threading.Event()
+    gate, started = threading.Event(), threading.Event()
 
     class Fake(STTEngine):
         name, device = "fake", "NPU"
@@ -63,12 +63,13 @@ def test_phrases_wait_for_the_first_load(monkeypatch, tmp_path):
             return STTResult("hola", 0.0, 1.0)
 
     def create(cfg, on_status=None):
+        started.set()
         gate.wait(5)
         return Fake()
 
     C, ctl = _controller(monkeypatch, tmp_path, create)
     threading.Thread(target=ctl._load_stt, daemon=True).start()
-    time.sleep(0.1)
+    assert started.wait(5)  # a slow runner may start the load thread late; the timing below needs it running
     assert ctl.stt is None and ctl._stt_usable()  # recording may start while it loads
     fut = ctl._stt_pool.submit(ctl._stt, b"\0" * 32000)  # a phrase said meanwhile
     time.sleep(0.2)
