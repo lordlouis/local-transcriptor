@@ -684,8 +684,8 @@ ES.update({
         'Copiar el resumen (Markdown)',
     'Copy the transcript':
         'Copiar la transcripción',
-    'Extra instructions for the summary (optional): what the meeting was about, what to focus on, the format you want…':
-        'Instrucciones adicionales para el resumen (opcional): de qué trató la reunión, en qué enfocarse, el formato que quieres…',
+    'Extra instructions for the summary (optional): who took part (e.g. «Participants: Ana, Luis, Marco»), what it was about, what to focus on…':
+        'Instrucciones adicionales para el resumen (opcional): quiénes participaron (p. ej. «Participantes: Ana, Luis, Marco»), de qué trató, en qué enfocarse…',
     'Redo':
         'Rehacer',
     'Redo (Ctrl+Shift+Z)':

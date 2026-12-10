@@ -207,3 +207,37 @@ def test_speaker_id_turned_off_by_old_versions_is_back_on(tmp_path, monkeypatch)
     assert config.AppConfig.load().diarization.enabled
     f.write_text(json.dumps({"diarization": {"enabled": False, "user_set": True}}))  # the user's choice
     assert not config.AppConfig.load().diarization.enabled
+
+
+def test_old_cluster_distance_is_migrated(tmp_path, monkeypatch):
+    import json
+
+    from localtranscriptor import config
+
+    f = tmp_path / "config.json"
+    monkeypatch.setattr(config, "CONFIG_FILE", f)
+    f.write_text(json.dumps({"diarization": {"cluster_distance": 0.58}}))
+    assert config.AppConfig.load().diarization.cluster_distance == config.DiarizationConfig.cluster_distance
+    f.write_text(json.dumps({"diarization": {"cluster_distance": 0.5}}))  # set by hand: kept
+    assert config.AppConfig.load().diarization.cluster_distance == 0.5
+
+
+def test_short_phrases_do_not_split_a_speaker():
+    import numpy as np
+
+    from localtranscriptor.stt.diarization import consolidate
+
+    rng = np.random.default_rng(0)
+    base = {p: rng.normal(size=192) for p in "AB"}
+
+    class Rec:
+        def __init__(self, who, dur, noise):
+            e = base[who] + rng.normal(size=192) * noise
+            self.emb, self.dur, self.channel, self.speaker, self.who = e / np.linalg.norm(e), dur, "system", "", who
+
+    # Long phrases are clean; short ones ("ok", "thanks") are noisy voice prints.
+    recs = [Rec(w, 6.0, 0.3) for w in "AB" * 6] + [Rec("A", 2.0, 2.0) for _ in range(6)]
+    assert consolidate(recs, 0.58, "P", min_sec=1.8) > 2  # the old setting split A
+    assert consolidate(recs, prefix="P") == 2
+    for who in "AB":
+        assert len({r.speaker for r in recs if r.who == who}) == 1

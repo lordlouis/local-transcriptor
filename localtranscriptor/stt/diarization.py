@@ -58,11 +58,18 @@ class SpeakerIdentifier:
         return f"{self.prefix} {len(self.speakers)}"
 
 
-def consolidate(records: list, distance: float = 0.58, prefix: str = "Participant") -> int:
-    """Relabel ``records`` (objects with .emb, .dur, .speaker, .channel). Returns the speaker count."""
+def consolidate(records: list, distance: float = 0.62, prefix: str = "Participant", min_sec: float = 3.0) -> int:
+    """Relabel ``records`` (objects with .emb, .dur, .speaker, .channel). Returns the speaker count.
+
+    Groups are formed from phrases of ``min_sec`` or more (short ones, "thanks", "ok", give noisy
+    voice prints and split a person in two); then every phrase goes to the nearest group.
+    """
     from scipy.cluster.hierarchy import fcluster, linkage
 
-    reliable = [r for r in records if r.channel == "system" and r.emb is not None and r.dur >= 1.8]
+    voiced = [r for r in records if r.channel == "system" and r.emb is not None]
+    reliable = [r for r in voiced if r.dur >= min_sec]
+    if len(reliable) < 2:
+        reliable = [r for r in voiced if r.dur >= 1.8]  # a short meeting: use what there is
     if len(reliable) < 2:
         return 0
     X = np.vstack([r.emb for r in reliable])

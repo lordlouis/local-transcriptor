@@ -143,8 +143,8 @@ class MainWindow(QMainWindow):
         brow.addWidget(self.btn_open)
         brow.addWidget(self.btn_copy_sum)
         self.notes = QPlainTextEdit()
-        self.notes.setPlaceholderText(_("Extra instructions for the summary (optional): what the meeting was "
-                                        "about, what to focus on, the format you want…"))
+        self.notes.setPlaceholderText(_("Extra instructions for the summary (optional): who took part (e.g. "
+                                        "«Participants: Ana, Luis, Marco»), what it was about, what to focus on…"))
         self.notes.setToolTip(_("Sent to the LLM with the transcript, also for the automatic summary at the end "
                                 "of a meeting. Kept until you clear it."))
         self.notes.setFixedHeight(self.notes.fontMetrics().lineSpacing() * 3 + 12)

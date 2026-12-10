@@ -20,7 +20,9 @@ TASK 1 - IDENTIFY EVERY PARTICIPANT:
 Automatic diarization often splits one person into several labels (e.g. Participant 1, 2 and 4 may be the same person).
 - Use greetings, turn-taking and who is being addressed to infer the real name of EVERY "Participant X" in the text.
 - If two people share a first name, tell them apart when the context allows it (e.g. "Michael 1", "Michael 2").
-- Do NOT invent names that are not mentioned. If a name cannot be known, leave that label out of the list.
+- A name said TO someone ("Thanks, Ana", "Ana, your turn") names the person being addressed, usually the one who spoke just before or answers right after, NOT the one saying it.
+- Names come from audio and may be misheard: if the additional instructions or the vocabulary list the participants, use only those names, choosing the one that sounds closest.
+- Do NOT invent names that are not mentioned. Rename a label only with clear evidence; if a name cannot be known, leave that label out of the list.
 - Write ALL replacements using exactly this format (one line per label):
 
 ===RENAMES===
@@ -50,7 +52,9 @@ TAREA 1 - IDENTIFICACIÓN DE TODOS LOS PARTICIPANTES:
 La diarización automática suele dividir a una misma persona en varias etiquetas (por ejemplo, Participante 1, 2 y 4 pueden ser la misma persona).
 - Revisa los saludos, turnos de palabra y a quién se dirigen para deducir el nombre real de CADA "Participante X" que aparezca en el texto.
 - Si dos personas comparten el mismo nombre de pila, diferéncialas si el contexto lo permite (ej. "Miguel 1", "Miguel 2").
-- NO inventes nombres que no se mencionen en la conversación. Si de alguno es imposible saber el nombre, déjalo fuera de la lista.
+- Un nombre dicho A alguien ("Gracias, Ana", "Ana, te toca") nombra a quien escucha, normalmente quien habló justo antes o responde justo después, NO a quien lo dice.
+- Los nombres vienen del audio y pueden estar mal escuchados: si las indicaciones adicionales o el vocabulario listan a los participantes, usa solo esos nombres, eligiendo el que suene más parecido.
+- NO inventes nombres que no se mencionen en la conversación. Renombra una etiqueta solo con evidencia clara; si de alguno es imposible saber el nombre, déjalo fuera de la lista.
 - Escribe TODOS los reemplazos encontrados usando exactamente este formato (una línea por cada etiqueta):
 
 ===RENAMES===

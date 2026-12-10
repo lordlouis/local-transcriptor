@@ -60,7 +60,9 @@ class DiarizationConfig:
     # themselves when the extra packages were missing; such configs are switched back on.
     user_set: bool = False
     speaker_threshold: float = 0.40
-    cluster_distance: float = 0.58
+    # Measured on a real 4-person meeting: centroids from phrases of 3 s or more give the right count
+    # for distances 0.60-0.65 (0.58 split the person with the shortest phrases in two).
+    cluster_distance: float = 0.62
     model_dir: str = ""  # "" = <models_dir>/ecapa-voxceleb (downloaded on demand)
 
 
@@ -163,6 +165,8 @@ class AppConfig:
                 _merge(cfg, json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
                 if not cfg.diarization.enabled and not cfg.diarization.user_set:
                     cfg.diarization.enabled = True  # turned off by an older version, not by the user
+                if cfg.diarization.cluster_distance == 0.58:  # the old default, saved by every older version
+                    cfg.diarization.cluster_distance = DiarizationConfig.cluster_distance
             except (json.JSONDecodeError, OSError) as exc:  # corrupt config: keep defaults
                 print(f"[{APP_ID}] invalid config, using defaults: {exc}")
         return cfg
