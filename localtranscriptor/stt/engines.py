@@ -131,8 +131,14 @@ def _no_window() -> dict:
 class OpenVINOWhisper(STTEngine):
     def __init__(self, model_path: str, device: str = "AUTO", language: str = "es", on_status=None,
                  reason: str = ""):
+        import locale
+
         import openvino_genai as ov_genai
 
+        # Qt switches LC_NUMERIC to the user's locale (es_MX: decimal comma). A Whisper compiled
+        # under it misses the compile cache, and on the NPU it then writes only commas (",,,,").
+        # app.py resets it after creating the QApplication; done here too, for any other caller.
+        locale.setlocale(locale.LC_NUMERIC, "C")
         hw = detect()
         candidates = [device if device != "AUTO" else hw.best_stt_device(device)]
         for d in ("NPU", integrated_gpu(hw.ov_devices) or "GPU", "CPU"):
