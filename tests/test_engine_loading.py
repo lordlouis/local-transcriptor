@@ -103,4 +103,4 @@ def test_dictation_not_typed_into_own_window(monkeypatch, tmp_path):
         f = Future()
         f.set_result("hola")
         ctl._finish_dictation([f])
-    assert sent == ["clipboard", "type"]
+    assert sent == ["type"]  # own window focused: nothing typed, clipboard untouched

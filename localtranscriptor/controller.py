@@ -402,14 +402,13 @@ class Controller(QObject):
         self.mic.set_no_signal(False)
         if text:
             d = self.cfg.dictation
-            output = d.output
-            if self.own_window_active and output != "clipboard":
+            if self.own_window_active and d.output != "clipboard":
                 # Typed into this app's own window, the keystrokes would press its buttons (a space
-                # clicks the focused one) instead of reaching another application.
-                output = "clipboard"
-                self.status.emit(_("This window had the focus: the dictation was copied to the clipboard "
-                                   "instead of typed"))
-            how = deliver(text, output, d.xkb_layout, d.xkb_variant)
+                # clicks the focused one). The text stays in the window's transcript only: nothing is
+                # typed, and the user's clipboard is left alone.
+                how = _("shown in this window only (it had the focus)")
+            else:
+                how = deliver(text, d.output, d.xkb_layout, d.xkb_variant)
             self.segment.emit(Segment(dt.datetime.now().strftime("%H:%M:%S"), "dictation", _("Dictation"), text))
             self.dictation_done.emit(text, how)
         else:

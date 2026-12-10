@@ -698,6 +698,6 @@ ES.update({
         'Deshacer',
     'Undo (Ctrl+Z)':
         'Deshacer (Ctrl+Z)',
-    'This window had the focus: the dictation was copied to the clipboard instead of typed':
-        'Esta ventana tenía el foco: el dictado se copió al portapapeles en lugar de escribirse',
+    'shown in this window only (it had the focus)':
+        'solo se muestra en esta ventana (tenía el foco)',
 })
