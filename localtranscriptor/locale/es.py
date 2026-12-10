@@ -700,4 +700,58 @@ ES.update({
         'Deshacer (Ctrl+Z)',
     'shown in this window only (it had the focus)':
         'solo se muestra en esta ventana (tenía el foco)',
+    'Where Whisper runs. AUTO uses the NPU, or the integrated GPU while the vocabulary has words. Change it only to compare devices or if one fails.':
+        'Dónde corre Whisper. AUTO usa la NPU, o la GPU integrada mientras el vocabulario tenga palabras. Cámbialo solo para comparar dispositivos o si uno falla.',
+    'Bigger models make fewer mistakes but load slower and use more memory. ✔ = already downloaded.':
+        'Los modelos grandes se equivocan menos, pero cargan más lento y usan más memoria. ✔ = ya descargado.',
+    'A Whisper model in OpenVINO format that you got yourself; it replaces the catalog model.':
+        'Un modelo de Whisper en formato OpenVINO que conseguiste por tu cuenta; reemplaza al del catálogo.',
+    'Where downloaded models are kept (1–2 GB each). Move it to a disk with more space if needed.':
+        'Dónde se guardan los modelos descargados (1–2 GB cada uno). Muévelo a un disco con más espacio si hace falta.',
+    'The language people speak. A fixed language is faster and more accurate; auto-detect suits meetings that mix languages.':
+        'El idioma que se habla. Con un idioma fijo es más rápido y preciso; la detección automática sirve para reuniones que mezclan idiomas.',
+    'After this long without use the model is freed (about 2 GB). It loads again by itself; audio is not lost.':
+        'Tras este tiempo sin uso se libera el modelo (unos 2 GB). Vuelve a cargarse solo; no se pierde audio.',
+    'The microphone for dictation and for your voice in meetings.':
+        'El micrófono para el dictado y para tu voz en las reuniones.',
+    'How sure the detector must be that someone is talking. Raise it if noise turns into text; lower it if quiet words are lost.':
+        'Qué tan seguro debe estar el detector de que alguien habla. Súbelo si el ruido se vuelve texto; bájalo si se pierden palabras dichas en voz baja.',
+    'The pause that closes a phrase in meetings. Longer: fewer, more complete phrases, but text shows up later.':
+        'La pausa que cierra una frase en reuniones. Más larga: frases menos y más completas, pero el texto aparece después.',
+    'The same while dictating; each phrase is transcribed as soon as it closes.':
+        'Lo mismo al dictar; cada frase se transcribe en cuanto se cierra.',
+    'A phrase that goes on without a pause is cut at this length. Whisper reads at most 30 s at a time.':
+        'Una frase que sigue sin pausa se corta a esta duración. Whisper lee como máximo 30 s a la vez.',
+    'If the microphone sends pure silence this long (muted or unplugged), {app} warns you.':
+        'Si el micrófono manda silencio absoluto durante este tiempo (silenciado o desconectado), {app} te avisa.',
+    'Tells apart the people heard in system audio (Participant 1, 2…); the summary then puts names on them. Uses the CPU and about 1 GB of packages.':
+        'Distingue a las personas que se oyen en el audio del sistema (Participante 1, 2…); el resumen luego les pone nombre. Usa la CPU y cerca de 1 GB de paquetes.',
+    'CPU cores for voice detection and speaker identification. More is faster, but leaves less for other programs.':
+        'Núcleos de CPU para detectar voz e identificar participantes. Más es más rápido, pero deja menos para otros programas.',
+    'The name on your own lines in the transcript.':
+        'El nombre en tus propias líneas de la transcripción.',
+    'The name on system-audio lines when speakers are not identified.':
+        'El nombre en las líneas del audio del sistema cuando no se identifican participantes.',
+    'Where dictated text goes. While a {app} window has the focus, nothing is typed: the text stays in that window.':
+        'A dónde va el texto dictado. Mientras una ventana de {app} tenga el foco no se teclea nada: el texto se queda en esa ventana.',
+    'Where transcripts and summaries are saved, as Markdown files.':
+        'Dónde se guardan las transcripciones y resúmenes, como archivos Markdown.',
+    'Change it only if Ollama runs on another port or computer.':
+        'Cámbiala solo si Ollama corre en otro puerto o en otra computadora.',
+    'At startup, look on this computer for OpenAI-compatible servers and offer them as providers.':
+        'Al iniciar, busca en esta computadora servidores compatibles con OpenAI y los ofrece como proveedores.',
+    'Any program that reads a prompt and prints the answer, for an LLM that is not in the list.':
+        'Cualquier programa que lea un prompt e imprima la respuesta, para un LLM que no está en la lista.',
+    'Lower: more literal summaries. Higher: freer wording. 0.2–0.4 suits minutes.':
+        'Más baja: resúmenes más literales. Más alta: redacción más libre. 0.2–0.4 va bien para minutas.',
+    'Lets {app} call OpenAI, Anthropic and others directly with the keys Goose already has, without going through Goose.':
+        'Permite que {app} llame directamente a OpenAI, Anthropic y otros con las claves que Goose ya tiene, sin pasar por Goose.',
+    'Language of windows and menus. Summaries follow the language spoken in the meeting.':
+        'Idioma de ventanas y menús. Los resúmenes siguen el idioma que se habla en la reunión.',
+    'Opens {app} when you log in, so the shortcuts work right away.':
+        'Abre {app} al iniciar sesión, para que los atajos funcionen desde el principio.',
+    'Starts in the tray without showing the window.':
+        'Inicia en la bandeja sin mostrar la ventana.',
+    'Only if typed text comes out with wrong characters (é, ñ, @): your keyboard layout, for example latam or es.':
+        'Solo si el texto tecleado sale con caracteres equivocados (é, ñ, @): tu distribución de teclado, por ejemplo latam o es.',
 })

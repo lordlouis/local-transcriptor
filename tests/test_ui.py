@@ -130,3 +130,15 @@ def test_engine_loading_indicator(app, window):
     pump(app)
     assert not win.load_bar.isVisible() and "iGPU" in win.lbl_engine.text()
     assert "vocabulary" in win.lbl_engine.toolTip()
+
+
+def test_every_preference_explains_itself(app):
+    from PySide6.QtWidgets import QLabel
+
+    from localtranscriptor.config import AppConfig
+    from localtranscriptor.ui.settings_dialog import SettingsDialog
+
+    d = SettingsDialog(AppConfig())
+    assert len(d.findChildren(QLabel, "hint")) >= 25
+    for w in (d.device, d.language, d.vad, d.silence, d.threads, d.output, d.temperature, d.autostart):
+        assert w.toolTip()

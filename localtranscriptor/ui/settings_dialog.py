@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QInputDialog, QKeySequenceEdit, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
-    QSpinBox, QTabWidget, QVBoxLayout, QWidget,
+    QScrollArea, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from .. import APP_NAME, desktop, models
@@ -37,12 +37,42 @@ def _path_row(edit: QLineEdit) -> QWidget:
     return w
 
 
+def _hint(form: QFormLayout, target, text: str) -> None:
+    """A short gray explanation under the row holding ``target`` (a widget or a layout), also as its tooltip."""
+    row = -1
+    if isinstance(target, QWidget):
+        w = target
+        while w is not None and row < 0:
+            row = form.getWidgetPosition(w)[0]
+            w = w.parentWidget()
+        target.setToolTip(text)
+    else:
+        row = form.getLayoutPosition(target)[0]
+    lbl = QLabel(text)
+    lbl.setWordWrap(True)
+    lbl.setObjectName("hint")
+    lbl.setStyleSheet("color: palette(placeholder-text); font-size: small; margin-bottom: 4px;")
+    if row < 0:
+        form.addRow(lbl)
+    else:
+        form.insertRow(row + 1, "", lbl)
+
+
+def _scroll(w: QWidget) -> QScrollArea:
+    sa = QScrollArea()
+    sa.setWidgetResizable(True)
+    sa.setFrameShape(QScrollArea.NoFrame)
+    sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    sa.setWidget(w)
+    return sa
+
+
 class SettingsDialog(QDialog):
     def __init__(self, cfg: AppConfig, parent=None):
         super().__init__(parent)
         self.cfg = cfg
         self.setWindowTitle(_("Preferences · {app}", app=APP_NAME))
-        self.resize(660, 500)
+        self.resize(700, 620)
         tabs = QTabWidget()
 
         # --- Speech to text
@@ -92,7 +122,19 @@ class SettingsDialog(QDialog):
         self.unload.setToolTip(_("The model takes about 2 GB of memory. Freed, it loads again in a few seconds the "
                                  "next time you dictate or record; audio is captured meanwhile, nothing is lost."))
         f.addRow(_("Free memory when idle for"), self.unload)
-        tabs.addTab(stt, _("Speech to text"))
+        _hint(f, self.device, _("Where Whisper runs. AUTO uses the NPU, or the integrated GPU while the vocabulary has "
+                                "words. Change it only to compare devices or if one fails."))
+        _hint(f, self.model_id, _("Bigger models make fewer mistakes but load slower and use more memory. "
+                                  "✔ = already downloaded."))
+        _hint(f, self.model_path, _("A Whisper model in OpenVINO format that you got yourself; it replaces the "
+                                    "catalog model."))
+        _hint(f, self.models_dir, _("Where downloaded models are kept (1–2 GB each). Move it to a disk with more "
+                                    "space if needed."))
+        _hint(f, self.language, _("The language people speak. A fixed language is faster and more accurate; "
+                                  "auto-detect suits meetings that mix languages."))
+        _hint(f, self.unload, _("After this long without use the model is freed (about 2 GB). It loads again by "
+                                "itself; audio is not lost."))
+        tabs.addTab(_scroll(stt), _("Speech to text"))
 
         # --- Audio
         aud = QWidget()
@@ -132,7 +174,23 @@ class SettingsDialog(QDialog):
         f.addRow(_("CPU threads for VAD/embeddings"), self.threads)
         f.addRow(_("Label for your voice"), self.mic_label)
         f.addRow(_("Label for system audio"), self.sys_label)
-        tabs.addTab(aud, "Audio")
+        _hint(f, self.mic, _("The microphone for dictation and for your voice in meetings."))
+        _hint(f, self.vad, _("How sure the detector must be that someone is talking. Raise it if noise turns "
+                             "into text; lower it if quiet words are lost."))
+        _hint(f, self.silence, _("The pause that closes a phrase in meetings. Longer: fewer, more complete "
+                                 "phrases, but text shows up later."))
+        _hint(f, self.dsilence, _("The same while dictating; each phrase is transcribed as soon as it closes."))
+        _hint(f, self.maxseg, _("A phrase that goes on without a pause is cut at this length. Whisper reads at "
+                                "most 30 s at a time."))
+        _hint(f, self.dead, _("If the microphone sends pure silence this long (muted or unplugged), {app} warns "
+                              "you.", app=APP_NAME))
+        _hint(f, diar_row, _("Tells apart the people heard in system audio (Participant 1, 2…); the summary then "
+                             "puts names on them. Uses the CPU and about 1 GB of packages."))
+        _hint(f, self.threads, _("CPU cores for voice detection and speaker identification. More is faster, but "
+                                 "leaves less for other programs."))
+        _hint(f, self.mic_label, _("The name on your own lines in the transcript."))
+        _hint(f, self.sys_label, _("The name on system-audio lines when speakers are not identified."))
+        tabs.addTab(_scroll(aud), "Audio")
 
         # --- Dictation and files
         out = QWidget()
@@ -151,7 +209,13 @@ class SettingsDialog(QDialog):
         if IS_LINUX:
             f.addRow(_("Keyboard layout (dotool)"), self.layout_kb)
         f.addRow(_("Transcripts folder"), _path_row(self.out_dir))
-        tabs.addTab(out, _("Dictation and files"))
+        _hint(f, self.output, _("Where dictated text goes. While a {app} window has the focus, nothing is typed: "
+                                "the text stays in that window.", app=APP_NAME))
+        if IS_LINUX:
+            _hint(f, self.layout_kb, _("Only if typed text comes out with wrong characters (é, ñ, @): your keyboard "
+                                       "layout, for example latam or es."))
+        _hint(f, self.out_dir, _("Where transcripts and summaries are saved, as Markdown files."))
+        tabs.addTab(_scroll(out), _("Dictation and files"))
 
         # --- Vocabulary: names and terms for Whisper (spelling) and the LLM (meaning)
         vw = QWidget()
@@ -206,7 +270,15 @@ class SettingsDialog(QDialog):
         f.addRow(_("Temperature (APIs)"), self.temperature)
         f.addRow(self.secrets)
         f.addRow(QLabel(_("More OpenAI-compatible providers: \"llm.extra_providers\" in config.json.")))
-        tabs.addTab(lw, "LLM")
+        _hint(f, self.ollama_url, _("Change it only if Ollama runs on another port or computer."))
+        _hint(f, self.scan, _("At startup, look on this computer for OpenAI-compatible servers and offer them as "
+                              "providers."))
+        _hint(f, self.command, _("Any program that reads a prompt and prints the answer, for an LLM that is not "
+                                 "in the list."))
+        _hint(f, self.temperature, _("Lower: more literal summaries. Higher: freer wording. 0.2–0.4 suits minutes."))
+        _hint(f, self.secrets, _("Lets {app} call OpenAI, Anthropic and others directly with the keys Goose "
+                                 "already has, without going through Goose.", app=APP_NAME))
+        tabs.addTab(_scroll(lw), "LLM")
 
         # --- System (per user)
         sysw = QWidget()
@@ -265,7 +337,11 @@ class SettingsDialog(QDialog):
         f.addRow(self.api_on)
         f.addRow(_("Port"), self.api_port)
         f.addRow(api_info)
-        tabs.addTab(sysw, _("System"))
+        _hint(f, self.ui_lang, _("Language of windows and menus. Summaries follow the language spoken in the "
+                                 "meeting."))
+        _hint(f, self.autostart, _("Opens {app} when you log in, so the shortcuts work right away.", app=APP_NAME))
+        _hint(f, self.hidden, _("Starts in the tray without showing the window."))
+        tabs.addTab(_scroll(sysw), _("System"))
 
         # --- LLM prompts: the built-in minutes (per content language) and the user's own
         pw = QWidget()
