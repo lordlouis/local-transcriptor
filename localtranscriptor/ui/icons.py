@@ -68,3 +68,32 @@ def app_svg() -> str:
   <path d="M196 70v40M212 80v20M180 80v20" stroke="#fff" stroke-width="8" stroke-linecap="round" opacity=".8"/>
 </svg>
 """
+
+
+def set_icon(button, theme: str, text: str) -> None:
+    """A theme icon on the button, or its text where the desktop has no such icon (Windows, macOS)."""
+    from PySide6.QtWidgets import QToolButton
+
+    icon = QIcon()
+    for name in (theme, theme + "-symbolic"):  # some themes ship only the symbolic one (Yaru: document-edit)
+        icon = QIcon.fromTheme(name)
+        if not icon.isNull():
+            break
+    button.setText(text)
+    if icon.isNull():
+        button.setIcon(QIcon())
+        button.setToolButtonStyle(Qt.ToolButtonTextOnly)
+    else:
+        button.setIcon(icon)
+        button.setToolButtonStyle(Qt.ToolButtonIconOnly)
+    if isinstance(button, QToolButton):
+        button.setAutoRaise(True)
+
+
+def icon_button(theme: str, text: str, tip: str = ""):
+    from PySide6.QtWidgets import QToolButton
+
+    b = QToolButton()
+    set_icon(b, theme, text)
+    b.setToolTip(tip or text)
+    return b

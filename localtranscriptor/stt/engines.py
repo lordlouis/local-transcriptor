@@ -39,7 +39,7 @@ class STTEngine:
     name = "STT"
     device = "?"
 
-    def transcribe(self, pcm: bytes, language: str | None = None) -> STTResult:  # pragma: no cover
+    def transcribe(self, pcm: bytes, language: str | None = None, prompt: str = "") -> STTResult:  # pragma: no cover
         raise NotImplementedError
 
     def close(self) -> None:
@@ -54,10 +54,27 @@ def _device_properties(device: str) -> dict:
     return {}
 
 
-def compile_cache_dir() -> Path:
+def compile_cache_dir(model_path: str | None = None, device: str | None = None) -> Path:
+    """<data>/openvino-cache/<model>-<device>: one folder each, so stale blobs can be removed."""
     from ..config import DATA_DIR
 
-    return DATA_DIR / "openvino-cache"
+    root = DATA_DIR / "openvino-cache"
+    return root / f"{Path(model_path).name}-{device}" if model_path and device else root
+
+
+def _clean_cache(cache: Path, before: float | None = None) -> None:
+    """Remove compiled blobs: the old flat layout (one folder for everything, up to ~2 GB per
+    compile kept forever), or this folder's files older than ``before`` (left by a recompile)."""
+    root = compile_cache_dir()
+    targets = [p for p in root.glob("*") if p.is_file()]  # flat layout of 0.2.x
+    if before is not None:
+        targets += [p for p in cache.glob("*") if p.is_file() and p.stat().st_mtime < before]
+    for p in targets:
+        try:
+            p.chmod(0o600)  # OpenVINO writes them read-only
+            p.unlink()
+        except OSError:
+            pass
 
 
 _COMPILE = (
@@ -74,8 +91,10 @@ def _precompile(model_path: str, device: str, on_status=None) -> None:
     when the cache is valid and compiles when it is not (new model, driver or
     OpenVINO), so this process then always loads from the cache (~2 s).
     """
-    cache = compile_cache_dir()
+    cache = compile_cache_dir(model_path, device)
     cache.mkdir(parents=True, exist_ok=True)
+    _clean_cache(cache)
+    started = time.time()
     with tempfile.TemporaryFile("w+") as err:
         # Plain python, also on Windows: compiling needs no window.
         proc = subprocess.Popen([sys.executable, "-c", _COMPILE, model_path, device, str(cache)],
@@ -90,14 +109,17 @@ def _precompile(model_path: str, device: str, on_status=None) -> None:
                 if elapsed > 900:
                     proc.kill()
                     raise RuntimeError(_("Preparing Whisper for the {device} took too long", device=device))
-                if on_status and elapsed >= 5:  # a cache hit ends before this
+                # A cache hit ends before this: ~3 s on the NPU, ~20 s on an integrated GPU.
+                if on_status and elapsed >= (5 if device == "NPU" else 35):
                     on_status(_("Preparing Whisper for the {device}: about 2 minutes, only after installing "
-                                "or updating · {elapsed}", device=device,
+                                "or updating · {elapsed}", device=device_label(device, detect().ov_devices),
                                 elapsed=f"{elapsed // 60}:{elapsed % 60:02d}"))
         if proc.returncode != 0:
             err.seek(0)
             lines = err.read().strip().splitlines()
             raise RuntimeError(lines[-1] if lines else f"exit {proc.returncode}")
+        if any(p.stat().st_mtime >= started for p in cache.glob("*.blob")):
+            _clean_cache(cache, before=started - 1)  # it compiled: the previous blobs are stale
 
 
 def _no_window() -> dict:
@@ -107,33 +129,48 @@ def _no_window() -> dict:
 
 
 class OpenVINOWhisper(STTEngine):
-    def __init__(self, model_path: str, device: str = "AUTO", language: str = "es", on_status=None):
+    def __init__(self, model_path: str, device: str = "AUTO", language: str = "es", on_status=None,
+                 reason: str = ""):
+        import locale
+
         import openvino_genai as ov_genai
 
+        # Qt switches LC_NUMERIC to the user's locale (es_MX: decimal comma). A Whisper compiled
+        # under it misses the compile cache, and on the NPU it then writes only commas (",,,,").
+        # app.py resets it after creating the QApplication; done here too, for any other caller.
+        locale.setlocale(locale.LC_NUMERIC, "C")
         hw = detect()
-        candidates = [hw.best_stt_device(device)]
-        for d in ("NPU", "GPU", "CPU"):
+        candidates = [device if device != "AUTO" else hw.best_stt_device(device)]
+        for d in ("NPU", integrated_gpu(hw.ov_devices) or "GPU", "CPU"):
             if d not in candidates and d in hw.ov_devices:
                 candidates.append(d)
         last_exc: Exception | None = None
         for dev in candidates:
             try:
                 t0 = time.time()
-                if dev in ("NPU", "GPU"):
+                accel = dev != "CPU"
+                if accel:
                     _precompile(model_path, dev, on_status)
                     if on_status:
                         on_status(_("Loading speech engine…"))
-                self.pipe = ov_genai.WhisperPipeline(model_path, device=dev, CACHE_DIR=str(compile_cache_dir()),
-                                                     **_device_properties(dev))
+                # CPU compiles in a second or two: a cache there only fills the disk.
+                cache = {"CACHE_DIR": str(compile_cache_dir(model_path, dev))} if accel else {}
+                self.pipe = ov_genai.WhisperPipeline(model_path, device=dev, **cache, **_device_properties(dev))
                 self.device = dev
                 self.load_seconds = time.time() - t0
                 break
             except Exception as exc:  # noqa: BLE001 - try the next device
                 last_exc = exc
+                reason = ""
         else:
             raise RuntimeError(_("Could not load Whisper on {devices}: {error}", devices=candidates, error=last_exc))
         self.language = language
-        self.name = f"Whisper OpenVINO ({self.device})"
+        # Whisper on the NPU (OpenVINO GenAI 2026.5) rejects any prompt: its decoder has a fixed
+        # KV cache. CPU and GPU accept it (tested: 22 -> 27 of 31 technical terms right).
+        self._prompt_ok = self.device != "NPU"
+        self.label = device_label(self.device, hw.ov_devices)
+        self.reason = reason if self.device == device else ""
+        self.name = f"Whisper · {self.label}" + (f" ({_('vocabulary')})" if self.reason else "")
         self._lock = threading.Lock()
         # Warm-up: the first NPU inference compiles kernels.
         try:
@@ -141,7 +178,7 @@ class OpenVINOWhisper(STTEngine):
         except Exception:  # noqa: BLE001
             pass
 
-    def transcribe(self, pcm: bytes, language: str | None = None) -> STTResult:
+    def transcribe(self, pcm: bytes, language: str | None = None, prompt: str = "") -> STTResult:
         audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
         lang = language or self.language
         with self._lock:
@@ -149,11 +186,27 @@ class OpenVINOWhisper(STTEngine):
             cfg.task = "transcribe"
             if lang:
                 cfg.language = f"<|{lang}|>"
+            use_prompt = bool(prompt) and self._prompt_ok and hasattr(cfg, "initial_prompt")
+            if use_prompt:
+                cfg.initial_prompt = prompt  # the user's vocabulary, as "previous text"
             t0 = time.time()
-            res = self.pipe.generate(audio.tolist(), cfg)
+            try:
+                res = self.pipe.generate(audio.tolist(), cfg)
+            except Exception:
+                if not use_prompt:
+                    raise
+                # Some devices' pipelines reject a prompt: transcribe without one from now on.
+                self._prompt_ok = False
+                print("[stt] this Whisper pipeline does not accept a prompt; vocabulary is ignored")
+                cfg.initial_prompt = None
+                res = self.pipe.generate(audio.tolist(), cfg)
             dt = time.time() - t0
         text = res.texts[0] if hasattr(res, "texts") else str(res)
         return STTResult(text.strip(), dt, len(audio) / 16000)
+
+    def close(self) -> None:
+        with self._lock:  # after a transcription in progress
+            self.pipe = None
 
 
 class RemoteWhisper(STTEngine):
@@ -162,6 +215,7 @@ class RemoteWhisper(STTEngine):
         self.url = url
         self.language = language
         self.model = model or "whisper"
+        self._prompt_ok = True
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.client = httpx.Client(timeout=httpx.Timeout(60.0, connect=3.0), headers=headers)
         self.name = name or _("Remote STT service")
@@ -177,15 +231,21 @@ class RemoteWhisper(STTEngine):
         except httpx.HTTPError:
             return False
 
-    def transcribe(self, pcm: bytes, language: str | None = None) -> STTResult:
+    def transcribe(self, pcm: bytes, language: str | None = None, prompt: str = "") -> STTResult:
         t0 = time.time()
         lang = language or self.language
+        data = {"model": self.model, **({"language": lang} if lang else {})}
+        if prompt and self._prompt_ok:
+            data["prompt"] = prompt  # OpenAI API: vocabulary/style hint
         with self._lock:
-            r = self.client.post(
-                self.url,
-                files={"file": ("audio.wav", to_wav_bytes(pcm), "audio/wav")},
-                data={"model": self.model, **({"language": lang} if lang else {})},
-            )
+            r = self.client.post(self.url, files={"file": ("audio.wav", to_wav_bytes(pcm), "audio/wav")}, data=data)
+            if r.status_code in (400, 422) and "prompt" in data:  # a server without "prompt": retry without it
+                del data["prompt"]
+                r2 = self.client.post(self.url, files={"file": ("audio.wav", to_wav_bytes(pcm), "audio/wav")},
+                                      data=data)
+                if r2.status_code < 400:
+                    self._prompt_ok = False
+                    r = r2
         if r.status_code >= 400:
             raise RemoteError(_("The service answered {code}: {body}", code=r.status_code,
                                 body=_error_text(r)))
@@ -246,10 +306,10 @@ class FallbackEngine(STTEngine):
         self._lock = threading.Lock()
         self.name, self.device = primary.name, primary.device
 
-    def transcribe(self, pcm: bytes, language: str | None = None) -> STTResult:
+    def transcribe(self, pcm: bytes, language: str | None = None, prompt: str = "") -> STTResult:
         if time.time() - self._failed_at > self.RETRY_AFTER:
             try:
-                return self.primary.transcribe(pcm, language)
+                return self.primary.transcribe(pcm, language, prompt)
             except (httpx.HTTPError, RemoteError) as exc:
                 self._failed_at, self._error = time.time(), exc
                 print(f"[stt] {self.primary.url} failed, using local Whisper: {exc}")
@@ -260,7 +320,7 @@ class FallbackEngine(STTEngine):
                 except ModelMissing:  # no local model: report the server's error instead
                     self._failed_at = 0.0
                     raise RemoteError(str(self._error)) from None
-        return self.local.transcribe(pcm, language)
+        return self.local.transcribe(pcm, language, prompt)
 
     def close(self) -> None:
         self.primary.close()
@@ -272,6 +332,47 @@ class ModelMissing(FileNotFoundError):
     """The Whisper model is not downloaded (the UI offers to download it)."""
 
 
+def integrated_gpu(ov_devices: dict) -> str:
+    """The integrated GPU's OpenVINO name ("GPU" or "GPU.0"), or "" if there is none.
+
+    A discrete NVIDIA card is left out: through OpenVINO it ran Whisper at 2x real
+    time, while the integrated Intel GPU ran it at 0.06x.
+    """
+    gpus = [d for d in ov_devices if d == "GPU" or d.startswith("GPU.")]
+    for d in gpus:
+        if "igpu" in str(ov_devices[d]).lower():
+            return d
+    return gpus[0] if len(gpus) == 1 and "nvidia" not in str(ov_devices[gpus[0]]).lower() else ""
+
+
+def device_label(device: str, ov_devices: dict) -> str:
+    """A short name for people: NPU, iGPU, GPU (discrete) or CPU."""
+    if device.startswith("GPU"):
+        return "iGPU" if device == integrated_gpu(ov_devices) else "GPU"
+    return device
+
+
+def stt_device(app_cfg: AppConfig) -> tuple[str, str]:
+    """Where local Whisper runs, and why when it is not the usual choice.
+
+    AUTO uses the NPU. With a vocabulary it uses the integrated GPU instead: the NPU
+    pipeline accepts no prompt, and on a Core Ultra 7 255H the iGPU was also faster
+    (0.06x vs 0.32x real time) and used less energy per minute of audio (~65 J vs ~120 J).
+    """
+    from ..vocabulary import parse
+
+    devs = detect().ov_devices
+    if app_cfg.stt.device != "AUTO":
+        return app_cfg.stt.device, ""
+    igpu = integrated_gpu(devs)
+    best = detect().best_stt_device("AUTO")
+    if best == "NPU" and igpu and parse(app_cfg.vocabulary):
+        return igpu, "vocabulary"
+    if best == "GPU" and igpu:
+        return igpu, ""  # not a discrete NVIDIA card: it ran Whisper slower than real time
+    return best, ""
+
+
 def create_engine(app_cfg: AppConfig, on_status=None) -> STTEngine:
     from ..models import whisper_path, whisper_ready
     from . import remote
@@ -281,7 +382,8 @@ def create_engine(app_cfg: AppConfig, on_status=None) -> STTEngine:
     def local() -> STTEngine:
         if not whisper_ready(app_cfg):
             raise ModelMissing(str(whisper_path(app_cfg)))
-        return OpenVINOWhisper(str(whisper_path(app_cfg)), cfg.device, cfg.language, on_status)
+        dev, why = stt_device(app_cfg)
+        return OpenVINOWhisper(str(whisper_path(app_cfg)), dev, cfg.language, on_status, why)
 
     if cfg.backend == "remote":
         p = remote.provider(cfg.remote_provider)
@@ -289,6 +391,10 @@ def create_engine(app_cfg: AppConfig, on_status=None) -> STTEngine:
             p.label if p.id != "custom" else _("Remote STT service"))
         eng = RemoteWhisper(cfg.remote_url, cfg.language, remote.resolve_key(cfg.remote_api_key),
                             remote.model_for(cfg), name)
+        if cfg.fallback_local and not whisper_ready(app_cfg) and on_status:
+            on_status(_("Local Whisper is set as the backup, but its model is not downloaded: if the service fails, "
+                        "phrases are lost. Download it in Preferences → Speech to text."))
+            time.sleep(4)  # leave it on screen before "Ready"
         return FallbackEngine(eng, local) if cfg.fallback_local else eng
     return local()
 

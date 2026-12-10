@@ -102,10 +102,12 @@ def run_checks(cfg: AppConfig | None = None) -> list[Check]:
                    "" if ready else _("local-transcriptor setup  (downloads ~{size} MB)",
                                       size=info.size_mb if info else "?"),
                    [] if ready or cfg.stt.backend == "remote" else ["whisper"]))
-    diar = _mod("speechbrain") and _mod("torch") and _mod("scipy")
+    from .extras import diarization_available
+
+    diar = diarization_available()
     c.append(Check(mdl, _("Speaker identification"), OK if diar else WARN,
-                   "speechbrain + torch (CPU)" if diar else _("optional; disabled"),
-                   "local-transcriptor setup --diarization"))
+                   "speechbrain + torch (CPU)" if diar else _("optional; not installed"),
+                   _("Preferences → Audio → Install speaker identification")))
 
     if IS_LINUX:
         _linux_audio_desktop(c)

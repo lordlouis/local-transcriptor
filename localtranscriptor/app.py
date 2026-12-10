@@ -7,7 +7,7 @@ import signal
 import subprocess
 import sys
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
 from . import APP_ID, APP_NAME
@@ -89,6 +89,7 @@ def run(argv: list[str]) -> int:
         if dlg.exec():
             if dlg.apply():
                 ctl.reload_stt()
+            ctl.apply_api_server()
             if cfg.ui_language != lang0:
                 QMessageBox.information(win, APP_NAME, _("The interface language changes after restarting {app}.",
                                                         app=APP_NAME))
@@ -116,6 +117,8 @@ def run(argv: list[str]) -> int:
         global _TRAY
         _TRAY = tray
 
+    app.applicationStateChanged.connect(
+        lambda st: setattr(ctl, "own_window_active", st == Qt.ApplicationState.ApplicationActive))
     ctl.notify.connect(lambda t, b: desktop_notify(t, b, urgent=t == _("Microphone off")))
     ctl.dictation_done.connect(lambda text, how: desktop_notify(_("Dictation {how}", how=how), text[:200]))
     ctl.summary_done.connect(lambda _m, p: desktop_notify(_("Summary ready"), p))

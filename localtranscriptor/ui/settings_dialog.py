@@ -1,10 +1,11 @@
 """Preferences dialog."""
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QInputDialog, QKeySequenceEdit, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
-    QSpinBox, QTabWidget, QVBoxLayout, QWidget,
+    QScrollArea, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from .. import APP_NAME, desktop, models
@@ -36,12 +37,42 @@ def _path_row(edit: QLineEdit) -> QWidget:
     return w
 
 
+def _hint(form: QFormLayout, target, text: str) -> None:
+    """A short gray explanation under the row holding ``target`` (a widget or a layout), also as its tooltip."""
+    row = -1
+    if isinstance(target, QWidget):
+        w = target
+        while w is not None and row < 0:
+            row = form.getWidgetPosition(w)[0]
+            w = w.parentWidget()
+        target.setToolTip(text)
+    else:
+        row = form.getLayoutPosition(target)[0]
+    lbl = QLabel(text)
+    lbl.setWordWrap(True)
+    lbl.setObjectName("hint")
+    lbl.setStyleSheet("color: palette(placeholder-text); font-size: small; margin-bottom: 4px;")
+    if row < 0:
+        form.addRow(lbl)
+    else:
+        form.insertRow(row + 1, "", lbl)
+
+
+def _scroll(w: QWidget) -> QScrollArea:
+    sa = QScrollArea()
+    sa.setWidgetResizable(True)
+    sa.setFrameShape(QScrollArea.NoFrame)
+    sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    sa.setWidget(w)
+    return sa
+
+
 class SettingsDialog(QDialog):
     def __init__(self, cfg: AppConfig, parent=None):
         super().__init__(parent)
         self.cfg = cfg
         self.setWindowTitle(_("Preferences · {app}", app=APP_NAME))
-        self.resize(660, 500)
+        self.resize(700, 620)
         tabs = QTabWidget()
 
         # --- Speech to text
@@ -83,7 +114,27 @@ class SettingsDialog(QDialog):
         f.addRow(_("Models folder"), _path_row(self.models_dir))
         f.addRow(QLabel(_("If the model is not downloaded, {app} will offer to download it.", app=APP_NAME)))
         f.addRow(_("Speech language"), self.language)
-        tabs.addTab(stt, _("Speech to text"))
+        self.unload = QSpinBox()
+        self.unload.setRange(0, 24 * 60)
+        self.unload.setSuffix(" min")
+        self.unload.setSpecialValueText(_("never"))
+        self.unload.setValue(cfg.stt.unload_after_min)
+        self.unload.setToolTip(_("The model takes about 2 GB of memory. Freed, it loads again in a few seconds the "
+                                 "next time you dictate or record; audio is captured meanwhile, nothing is lost."))
+        f.addRow(_("Free memory when idle for"), self.unload)
+        _hint(f, self.device, _("Where Whisper runs. AUTO uses the NPU, or the integrated GPU while the vocabulary has "
+                                "words. Change it only to compare devices or if one fails."))
+        _hint(f, self.model_id, _("Bigger models make fewer mistakes but load slower and use more memory. "
+                                  "✔ = already downloaded."))
+        _hint(f, self.model_path, _("A Whisper model in OpenVINO format that you got yourself; it replaces the "
+                                    "catalog model."))
+        _hint(f, self.models_dir, _("Where downloaded models are kept (1–2 GB each). Move it to a disk with more "
+                                    "space if needed."))
+        _hint(f, self.language, _("The language people speak. A fixed language is faster and more accurate; "
+                                  "auto-detect suits meetings that mix languages."))
+        _hint(f, self.unload, _("After this long without use the model is freed (about 2 GB). It loads again by "
+                                "itself; audio is not lost."))
+        tabs.addTab(_scroll(stt), _("Speech to text"))
 
         # --- Audio
         aud = QWidget()
@@ -112,11 +163,34 @@ class SettingsDialog(QDialog):
         f.addRow(_("Silence that ends a phrase (dictation)"), self.dsilence)
         f.addRow(_("Maximum segment length"), self.maxseg)
         f.addRow(_("Dead signal = mic off after"), self.dead)
-        f.addRow(self.diar)
+        diar_row = QHBoxLayout()
+        diar_row.addWidget(self.diar)
+        self.btn_diar = QPushButton()
+        self.btn_diar.clicked.connect(self._install_diarization)
+        diar_row.addWidget(self.btn_diar)
+        diar_row.addStretch(1)
+        self._diar_state()
+        f.addRow(diar_row)
         f.addRow(_("CPU threads for VAD/embeddings"), self.threads)
         f.addRow(_("Label for your voice"), self.mic_label)
         f.addRow(_("Label for system audio"), self.sys_label)
-        tabs.addTab(aud, "Audio")
+        _hint(f, self.mic, _("The microphone for dictation and for your voice in meetings."))
+        _hint(f, self.vad, _("How sure the detector must be that someone is talking. Raise it if noise turns "
+                             "into text; lower it if quiet words are lost."))
+        _hint(f, self.silence, _("The pause that closes a phrase in meetings. Longer: fewer, more complete "
+                                 "phrases, but text shows up later."))
+        _hint(f, self.dsilence, _("The same while dictating; each phrase is transcribed as soon as it closes."))
+        _hint(f, self.maxseg, _("A phrase that goes on without a pause is cut at this length. Whisper reads at "
+                                "most 30 s at a time."))
+        _hint(f, self.dead, _("If the microphone sends pure silence this long (muted or unplugged), {app} warns "
+                              "you.", app=APP_NAME))
+        _hint(f, diar_row, _("Tells apart the people heard in system audio (Participant 1, 2…); the summary then "
+                             "puts names on them. Uses the CPU and about 1 GB of packages."))
+        _hint(f, self.threads, _("CPU cores for voice detection and speaker identification. More is faster, but "
+                                 "leaves less for other programs."))
+        _hint(f, self.mic_label, _("The name on your own lines in the transcript."))
+        _hint(f, self.sys_label, _("The name on system-audio lines when speakers are not identified."))
+        tabs.addTab(_scroll(aud), "Audio")
 
         # --- Dictation and files
         out = QWidget()
@@ -135,7 +209,46 @@ class SettingsDialog(QDialog):
         if IS_LINUX:
             f.addRow(_("Keyboard layout (dotool)"), self.layout_kb)
         f.addRow(_("Transcripts folder"), _path_row(self.out_dir))
-        tabs.addTab(out, _("Dictation and files"))
+        _hint(f, self.output, _("Where dictated text goes. While a {app} window has the focus, nothing is typed: "
+                                "the text stays in that window.", app=APP_NAME))
+        if IS_LINUX:
+            _hint(f, self.layout_kb, _("Only if typed text comes out with wrong characters (é, ñ, @): your keyboard "
+                                       "layout, for example latam or es."))
+        _hint(f, self.out_dir, _("Where transcripts and summaries are saved, as Markdown files."))
+        tabs.addTab(_scroll(out), _("Dictation and files"))
+
+        # --- Vocabulary: names and terms for Whisper (spelling) and the LLM (meaning)
+        vw = QWidget()
+        vl = QVBoxLayout(vw)
+        vhint = QLabel(_(
+            "Words that Whisper tends to write wrong: names of people and companies, acronyms, technical terms. "
+            "Write one per line, spelled exactly as you want it in the transcript.\n\n"
+            "How it is used: together with each phrase of audio, {app} gives Whisper this list as text heard just "
+            "before it. Whisper then prefers these spellings when it hears something that sounds alike, for example "
+            "«PostgreSQL» instead of «post gres cual», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations "
+            "you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper and "
+            "with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). On a computer with an NPU, "
+            "the device AUTO runs Whisper on the integrated GPU while this list has words (the NPU cannot take "
+            "it; in tests the integrated GPU was also faster and used less energy), and on the NPU when it is "
+            "empty.\n\n"
+            "The LLM also gets the list, so the summary writes the names correctly. Nothing in the transcript is "
+            "replaced afterwards.", app=APP_NAME))
+        vhint.setWordWrap(True)
+        vl.addWidget(vhint)
+        self.vocab = QPlainTextEdit(cfg.vocabulary)
+        self.vocab.setPlaceholderText("Kubernetes\nPostgreSQL\nGitHub\nJira\nOKR")
+        vl.addWidget(self.vocab, 1)
+        self.vocab_info = QLabel()
+        self.vocab_info.setWordWrap(True)
+        vl.addWidget(self.vocab_info)
+        self.vocab_npu = QLabel()
+        self.vocab_npu.setWordWrap(True)
+        self.vocab_npu.setStyleSheet("color:#a15c00;")
+        vl.addWidget(self.vocab_npu)
+        self.device.currentIndexChanged.connect(lambda _i: self._vocab_state())
+        self.vocab.textChanged.connect(self._vocab_state)
+        self._vocab_state()
+        tabs.addTab(vw, _("Vocabulary"))
 
         # --- LLM (advanced; the main window picks backend/provider/model)
         lw = QWidget()
@@ -157,7 +270,15 @@ class SettingsDialog(QDialog):
         f.addRow(_("Temperature (APIs)"), self.temperature)
         f.addRow(self.secrets)
         f.addRow(QLabel(_("More OpenAI-compatible providers: \"llm.extra_providers\" in config.json.")))
-        tabs.addTab(lw, "LLM")
+        _hint(f, self.ollama_url, _("Change it only if Ollama runs on another port or computer."))
+        _hint(f, self.scan, _("At startup, look on this computer for OpenAI-compatible servers and offer them as "
+                              "providers."))
+        _hint(f, self.command, _("Any program that reads a prompt and prints the answer, for an LLM that is not "
+                                 "in the list."))
+        _hint(f, self.temperature, _("Lower: more literal summaries. Higher: freer wording. 0.2–0.4 suits minutes."))
+        _hint(f, self.secrets, _("Lets {app} call OpenAI, Anthropic and others directly with the keys Goose "
+                                 "already has, without going through Goose.", app=APP_NAME))
+        tabs.addTab(_scroll(lw), "LLM")
 
         # --- System (per user)
         sysw = QWidget()
@@ -194,7 +315,33 @@ class SettingsDialog(QDialog):
         lbl = QLabel(note)
         lbl.setWordWrap(True)
         f.addRow(lbl)
-        tabs.addTab(sysw, _("System"))
+        self.api_on = QCheckBox(_("Let other programs on this computer use the speech engine"))
+        self.api_on.setChecked(cfg.api_server)
+        self.api_port = QSpinBox()
+        self.api_port.setRange(1024, 65535)
+        self.api_port.setValue(cfg.api_port)
+        api_info = QLabel()
+        api_info.setWordWrap(True)
+        api_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+
+        def api_text():
+            api_info.setText(_("OpenAI-compatible API at http://127.0.0.1:{port}/v1 (audio/transcriptions), for "
+                               "example for Open WebUI, scripts or another dictation app. Only this computer can "
+                               "connect; requests wait their turn with dictation and meetings.",
+                               port=self.api_port.value()))
+        self.api_port.valueChanged.connect(lambda _v: api_text())
+        api_text()
+        self.chk_updates = QCheckBox(_("Check for new versions once a day (one anonymous request to GitHub)"))
+        self.chk_updates.setChecked(cfg.check_updates)
+        f.addRow(self.chk_updates)
+        f.addRow(self.api_on)
+        f.addRow(_("Port"), self.api_port)
+        f.addRow(api_info)
+        _hint(f, self.ui_lang, _("Language of windows and menus. Summaries follow the language spoken in the "
+                                 "meeting."))
+        _hint(f, self.autostart, _("Opens {app} when you log in, so the shortcuts work right away.", app=APP_NAME))
+        _hint(f, self.hidden, _("Starts in the tray without showing the window."))
+        tabs.addTab(_scroll(sysw), _("System"))
 
         # --- LLM prompts: the built-in minutes (per content language) and the user's own
         pw = QWidget()
@@ -318,6 +465,54 @@ class SettingsDialog(QDialog):
         self._pcur = ""
         self._fill_prompts(P.BUILTIN)
 
+    def _vocab_state(self) -> None:
+        from ..vocabulary import whisper_usage
+
+        from ..stt.engines import device_label, integrated_gpu
+
+        local = self.cfg.stt.backend != "remote"
+        dev = self.device.currentData() or "AUTO"
+        devs = detect().ov_devices
+        has_words = bool(self.vocab.toPlainText().strip())
+        best = detect().best_stt_device(dev)
+        igpu = integrated_gpu(devs)
+        if local and has_words and best == "NPU" and dev == "AUTO" and igpu:
+            self.vocab_npu.setStyleSheet("color:palette(mid);")
+            self.vocab_npu.setText(_("With these words, Whisper runs on the {gpu} instead of the NPU. With an "
+                                     "empty list it goes back to the NPU.", gpu=device_label(igpu, devs)))
+            self.vocab_npu.show()
+        elif local and has_words and best == "NPU":
+            self.vocab_npu.setStyleSheet("color:#a15c00;")
+            self.vocab_npu.setText(_("Whisper is set to the NPU, which does not accept the vocabulary: Whisper "
+                                     "will not use it (the summary still does). To use it, choose AUTO or a GPU "
+                                     "as the Whisper device in Speech to text."))
+            self.vocab_npu.show()
+        else:
+            self.vocab_npu.hide()
+
+        used, total = whisper_usage(self.vocab.toPlainText())
+        if total and used < total:
+            self.vocab_info.setText(_("Whisper reads the first {used} of {total} terms (it only takes a short text); "
+                                      "put the ones it gets wrong most at the top. The LLM gets all of them.",
+                                      used=used, total=total))
+        else:
+            self.vocab_info.setText(_("{total} terms.", total=total) if total else "")
+
+    def _diar_state(self) -> None:
+        from .. import extras
+
+        ok = extras.diarization_available()
+        self.btn_diar.setText(_("Installed ✔") if ok else
+                              _("Install speaker identification (~{mb} MB)…", mb=extras.DIARIZATION_MB))
+        self.btn_diar.setEnabled(not ok)
+
+    def _install_diarization(self) -> None:
+        from .extras_dialog import DiarizationInstallDialog
+
+        if DiarizationInstallDialog(self.cfg, self).exec():
+            self.diar.setChecked(True)
+        self._diar_state()
+
     def apply(self) -> bool:
         """Copy values into the config. Returns True if the STT engine must be reloaded."""
         c = self.cfg
@@ -326,6 +521,7 @@ class SettingsDialog(QDialog):
         c.models_dir = self.models_dir.text().strip()
         self.engine.apply(c.stt)
         c.stt.device = self.device.currentData()
+        c.stt.unload_after_min = self.unload.value()
         c.stt.model_path = self.model_path.text().strip()
         lang = self.language.currentData() if self.language.currentText() == self.language.itemText(
             self.language.currentIndex()) else self.language.currentText().strip()
@@ -336,6 +532,8 @@ class SettingsDialog(QDialog):
         c.audio.dictation_silence_sec = self.dsilence.value()
         c.audio.max_segment_sec = self.maxseg.value()
         c.audio.dead_signal_sec = self.dead.value()
+        if self.diar.isChecked() != c.diarization.enabled:
+            c.diarization.user_set = True
         c.diarization.enabled = self.diar.isChecked()
         c.cpu_threads = self.threads.value()
         c.dictation.output = self.output.currentData()
@@ -350,6 +548,8 @@ class SettingsDialog(QDialog):
         c.llm.use_goose_secrets = self.secrets.isChecked()
         c.ui_language = self.ui_lang.currentData()
         c.start_hidden = self.hidden.isChecked()
+        c.api_server, c.api_port = self.api_on.isChecked(), self.api_port.value()
+        c.check_updates = self.chk_updates.isChecked()
         desktop.set_autostart(self.autostart.isChecked())
         if self.gnome:  # only when the user changed it (don't rewrite special keys Qt can't edit)
             for action, edit, before in (("dictate", self.key_dict, self._keys0[0]),
@@ -360,6 +560,7 @@ class SettingsDialog(QDialog):
         for plang, text in self._builtin.items():
             P.save_prompt(P.BUILTIN, plang, text)
         P.save_custom(self._custom)
+        c.vocabulary = self.vocab.toPlainText().strip()
         if c.llm.prompt != P.BUILTIN and not any(d["id"] == c.llm.prompt for d in self._custom):
             c.llm.prompt = P.BUILTIN
         c.save()
@@ -368,6 +569,6 @@ class SettingsDialog(QDialog):
     def _stt_key(self) -> tuple:
         """Everything that requires reloading the speech engine."""
         c = self.cfg
-        return (c.stt.backend, c.stt.device, c.stt.model_path, c.stt.remote_url, c.stt.model_id, c.models_dir,
+        return (bool(c.vocabulary.strip()), c.stt.backend, c.stt.device, c.stt.model_path, c.stt.remote_url, c.stt.model_id, c.models_dir,
                 c.stt.remote_provider, c.stt.remote_model, c.stt.remote_api_key, c.stt.fallback_local,
                 c.stt.language)

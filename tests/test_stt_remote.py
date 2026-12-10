@@ -63,7 +63,7 @@ def test_error_message(server):
 
 def test_fallback_to_local():
     class Local(engines.STTEngine):
-        def transcribe(self, pcm, language=None):
+        def transcribe(self, pcm, language=None, prompt=""):
             return engines.STTResult("local", 0, 0)
 
     dead = engines.RemoteWhisper("http://127.0.0.1:9/v1/audio/transcriptions", "")

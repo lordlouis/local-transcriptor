@@ -14,18 +14,16 @@
 from __future__ import annotations
 
 import argparse
-import os
-import subprocess
 import sys
 from pathlib import Path
 
 from .i18n import set_language, tr as _
-from .platforms import IS_LINUX, default_shortcut
-
-TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
-
+from .platforms import default_shortcut
 
 def main() -> int:
+    from .extras import activate
+
+    activate()  # optional components (speaker identification) from the user's data folder
     argv = sys.argv[1:]
     legacy = {"--hw": "hw", "--mic-watch": "mic-watch"}  # older flags
     if argv and argv[0] in legacy:
@@ -126,14 +124,6 @@ def llm_report(cfg, show_models: bool = True) -> int:
     return 0 if chosen else 1
 
 
-def _pip_install(pkgs: list[str], extra: list[str] | None = None) -> int:
-    cmd = [sys.executable, "-m", "pip", "install", *(extra or []), *pkgs]
-    if not os.access(sys.prefix, os.W_OK):  # system install (.deb in /opt, .pkg in /Applications)
-        cmd = ["pkexec" if IS_LINUX else "sudo", *cmd]
-    print("→", " ".join(cmd))
-    return subprocess.call(cmd)
-
-
 def _progress():
     last = [-1]
 
@@ -202,26 +192,15 @@ def setup(a) -> int:
             print("  " + _("→ local-transcriptor setup --download, or --model-path FOLDER to use a copy you have"))
 
     if a.diarization:
-        import importlib.util
+        from .extras import InstallError, install_diarization
 
-        # torch and torchaudio come together from the CPU index; otherwise speechbrain
-        # pulls torchaudio from PyPI, which can drag in a CUDA build of torch (~2 GB).
         if a.ecapa_path:
             cfg.diarization.model_dir = str(Path(a.ecapa_path).expanduser())
-        missing = [m for m in ("torch", "torchaudio") if importlib.util.find_spec(m) is None]
-        if missing:
-            if _pip_install(["torch", "torchaudio"], ["--index-url", TORCH_CPU_INDEX]) != 0:
-                return 1
-        if _pip_install(["speechbrain>=1.0", "scipy"]) != 0:
+        try:
+            install_diarization(cfg.ecapa_path)
+        except InstallError as exc:
+            print(exc)
             return 1
-        if (cfg.ecapa_path / "embedding_model.ckpt").exists():
-            print(_("ECAPA model: {path} ✔", path=cfg.ecapa_path))
-        else:
-            print(_("Downloading the ECAPA speaker identification model…"))
-            subprocess.check_call([sys.executable, "-c",
-                                   "import sys; from speechbrain.inference.speaker import EncoderClassifier as E;"
-                                   "E.from_hparams(source='speechbrain/spkrec-ecapa-voxceleb', savedir=sys.argv[1])",
-                                   str(cfg.ecapa_path)])
         cfg.diarization.enabled = True
         cfg.save()
 

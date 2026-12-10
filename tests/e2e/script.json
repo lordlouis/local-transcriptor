@@ -1,0 +1,16 @@
+{
+  "dictation": [
+    {"id": "d0", "voice": "Luis Moray", "text": "Hola Vero, te mando el reporte de conciliación de Fiserv en cuanto termine la prueba."},
+    {"id": "d1", "voice": "Luis Moray", "text": "Recuérdame revisar el ticket de Jira sobre los webhooks de STP antes del viernes."},
+    {"id": "d2", "voice": "Luis Moray", "text": "La transferencia por SPEI falló porque la CLABE tenía diecisiete dígitos."}
+  ],
+  "meeting": [
+    {"id": "m0", "role": "mic", "voice": "Luis Moray", "text": "Buenos días a todos, empecemos con los pendientes de Stockhub."},
+    {"id": "m1", "role": "system", "voice": "Ana Florence", "text": "Ya terminé la pantalla de inventario y la subí a TestFlight ayer en la tarde."},
+    {"id": "m2", "role": "system", "voice": "Damien Black", "text": "Yo sigo con la integración de Cashepay, me falta el certificado de Fiserv."},
+    {"id": "m3", "role": "mic", "voice": "Luis Moray", "text": "Perfecto. ¿Cómo vamos con Ghiberti y con M.N. Del Golfo en HTT.Commerce?"},
+    {"id": "m4", "role": "system", "voice": "Ana Florence", "text": "Ghiberti ya está en producción, y Addvantit nos manda el catálogo de M.N. Del Golfo el lunes."},
+    {"id": "m5", "role": "system", "voice": "Damien Black", "text": "Ojo, Karalundi pidió las llaves de prueba para la validación de identidad."},
+    {"id": "m6", "role": "mic", "voice": "Luis Moray", "text": "De acuerdo, Ana se encarga de Karalundi y Damián de Fiserv. Nos vemos el jueves."}
+  ]
+}

@@ -6,6 +6,8 @@ heavy work runs in threads.
 from __future__ import annotations
 
 import datetime as dt
+from pathlib import Path
+import sys
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -27,13 +29,79 @@ from .output import deliver
 from .stt.engines import ModelMissing, STTEngine, clean_text, create_engine
 from .transcript import Segment, Transcript, content_text
 
-IDLE, DICTATION, MEETING, PROCESSING = "idle", "dictation", "meeting", "processing"
+IDLE, DICTATION, MEETING, PROCESSING, FILE = "idle", "dictation", "meeting", "processing", "file"
+
+
+_LOAD_WAIT = 900  # seconds a phrase waits for the engine (the first NPU compile takes ~2 minutes)
+
+
+def _load_times() -> Path:
+    from .config import DATA_DIR
+
+    return DATA_DIR / "stt-load-times.json"
+
+
+def load_estimate(key: str) -> float:
+    """How long the last load of this model on this device took (0: never loaded, or remote)."""
+    import json
+
+    try:
+        return float(json.loads(_load_times().read_text()).get(key, 0)) if key else 0.0
+    except (OSError, ValueError, AttributeError):
+        return 0.0
+
+
+def save_load_time(key: str, seconds: float) -> None:
+    import json
+
+    try:
+        data = json.loads(_load_times().read_text())
+        data = data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        data = {}
+    data[key] = round(seconds, 1)
+    try:
+        _load_times().parent.mkdir(parents=True, exist_ok=True)
+        _load_times().write_text(json.dumps(data))
+    except OSError:
+        pass
+
+
+def _release_memory() -> None:
+    """Give freed memory back to the system (glibc keeps it otherwise)."""
+    import gc
+
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            import ctypes
+
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except OSError:
+            pass
+
+
+def keep_user_names(segments: list, before: list[str], prefix: str, exclude: tuple[str, ...] = ()) -> None:
+    """After re-clustering, give each new "Participant N" the name the user typed for most of its segments."""
+    import re
+    from collections import Counter
+
+    generic = re.compile(rf"^{re.escape(prefix)} \d+$")
+    votes: dict[str, Counter] = {}
+    for s, old in zip(segments, before):
+        if generic.match(s.speaker) and not generic.match(old) and old not in exclude:
+            votes.setdefault(s.speaker, Counter())[old] += 1
+    names = {label: c.most_common(1)[0][0] for label, c in votes.items()}
+    for s in segments:
+        if s.speaker in names:
+            s.speaker = names[s.speaker]
 
 
 class Controller(QObject):
-    stt_loading = Signal()
+    stt_loading = Signal(float)  # expected seconds (0: unknown)
     stt_ready = Signal(str, str)  # name, device
     stt_error = Signal(str)
+    stt_unloaded = Signal()  # freed after being idle; it loads again when needed
     model_missing = Signal(str)  # expected model path
     mic_state = Signal(object)  # devices.MicState
     level = Signal(str, float, float)  # channel, level 0..1, speech prob
@@ -47,6 +115,8 @@ class Controller(QObject):
     summary_done = Signal(str, str)  # minutes, file path
     summary_error = Signal(str)
     speakers_changed = Signal()
+    diarization_missing = Signal()  # enabled, but torch/speechbrain are not installed
+    file_progress = Signal(float, float)  # seconds transcribed, total seconds of the file
 
     def __init__(self, cfg: AppConfig):
         super().__init__()
@@ -65,6 +135,16 @@ class Controller(QObject):
         self._speaker_id = None
         self._llm: LLMClient | None = None
         self._summary_cancelled = False
+        self.summary_notes = ""  # extra instructions for the LLM, typed in the window
+        self.own_window_active = False  # set by app.py: one of this app's windows has the keyboard focus
+        self._file_cancel = False
+        self.api = None  # server.TranscriptionServer while the endpoint is on
+        self._stt_loaded = threading.Event()
+        self._stt_swap = threading.Lock()  # loading / unloading the engine
+        self._idle_unloaded = False
+        self._last_use = time.monotonic()
+        self._busy = 0  # transcriptions running right now
+        self._busy_lock = threading.Lock()
         self._system = SystemActivity()
         self.echo_dropped = 0
         self._level_t: dict[str, float] = {}
@@ -75,12 +155,138 @@ class Controller(QObject):
     def start(self) -> None:
         self.mic.start()
         threading.Thread(target=self._load_stt, name="stt-load", daemon=True).start()
+        threading.Thread(target=self._idle_watch, name="idle", daemon=True).start()
+        self.apply_api_server()
+
+    # ------------------------------------------------------------ endpoint for other programs
+    def apply_api_server(self) -> None:
+        """Start, stop or move the OpenAI-compatible endpoint to match the settings."""
+        from .server import TranscriptionServer, points_at
+
+        want = self.cfg.api_server and self.cfg.api_port
+        if self.api is not None and (not want or self.api.port != self.cfg.api_port):
+            self.api.close()
+            self.api = None
+        if not want or self.api is not None:
+            return
+        if self.cfg.stt.backend == "remote" and points_at(self.cfg.stt.remote_url, self.cfg.api_port):
+            self.notify.emit(APP_NAME, _("The endpoint for other programs was not started: the speech engine is set "
+                                         "to that same address, and it would call itself."))
+            return
+        try:
+            self.api = TranscriptionServer(self.cfg.api_port, self._api_transcribe)
+            self.status.emit(_("Endpoint for other programs: {url}", url=self.api.url))
+        except OSError as exc:
+            self.notify.emit(APP_NAME, _("Port {port} is in use; the endpoint for other programs was not started "
+                                         "({error}).", port=self.cfg.api_port, error=exc))
+
+    def _api_transcribe(self, pcm: bytes, language: str | None, prompt: str):
+        from .vocabulary import is_prompt_echo, whisper_prompt
+
+        lang = language or self.cfg.stt.language
+        prompt = prompt or whisper_prompt(self.cfg.vocabulary, lang or self.cfg.content_language)
+        with self._busy_lock:
+            self._busy += 1
+        try:
+            if self.stt is None and not self._idle_unloaded:  # first load (NPU compile) still running
+                self._stt_loaded.wait(600)
+            res = self._engine().transcribe(pcm, lang, prompt)
+        finally:
+            with self._busy_lock:
+                self._busy -= 1
+            self._last_use = time.monotonic()
+        if prompt and is_prompt_echo(res.text, prompt):
+            res.text = ""
+        res.text = clean_text(res.text)
+        return res
+
+    def _stt_usable(self) -> bool:
+        """For start_*: the engine is loaded, or is loading (now or again after being freed).
+
+        While it loads, audio is recorded as usual: its phrases wait for the engine and are
+        transcribed in order once it is ready, so nothing said meanwhile is lost.
+        """
+        if self.stt is not None:
+            return True
+        if self._idle_unloaded:
+            self._wake_stt()
+        elif self._stt_loaded.is_set():  # the load finished without an engine (error or no model)
+            self.notify.emit(APP_NAME, _("The speech engine could not be loaded. Check Preferences → "
+                                         "Speech to text."))
+            return False
+        return True
+
+    def _wait_engine(self) -> None:
+        """Before finishing a recording: let the phrases queued while the engine loads get their turn."""
+        if self.stt is None:
+            self._stt_loaded.wait(_LOAD_WAIT)
+
+    def _wake_stt(self) -> None:
+        with self._stt_swap:
+            if self.stt is None and self._idle_unloaded:
+                self._idle_unloaded = False
+                threading.Thread(target=self._load_stt, name="stt-load", daemon=True).start()
+
+    def _engine(self):
+        """The engine for one transcription, loading it again if it was freed (waits up to 5 minutes)."""
+        self._last_use = time.monotonic()
+        if self.stt is None:
+            self._wake_stt()
+            if not self._stt_loaded.wait(_LOAD_WAIT) or self.stt is None:
+                raise RuntimeError(_("The speech engine is not loaded"))
+        return self.stt
+
+    def _idle_watch(self) -> None:
+        """Free the local model's memory (about 2 GB) after some minutes without use."""
+        while True:
+            time.sleep(30)
+            self._maybe_unload()
+
+    def _maybe_unload(self) -> bool:
+        minutes = self.cfg.stt.unload_after_min
+        if (minutes <= 0 or self.stt is None or self.mode != IDLE or self._busy
+                or time.monotonic() - self._last_use < minutes * 60 or not self._is_local(self.stt)):
+            return False
+        with self._stt_swap:
+            if self._busy or self.mode != IDLE or self.stt is None:
+                return False
+            stt, self.stt = self.stt, None
+            self._stt_loaded.clear()
+            self._idle_unloaded = True
+        stt.close()
+        del stt
+        _release_memory()
+        self.stt_unloaded.emit()
+        self.status.emit(_("Speech engine freed from memory after {n} minutes without use; it loads again when "
+                           "needed", n=minutes))
+        return True
+
+    @staticmethod
+    def _is_local(stt) -> bool:
+        from .stt.engines import FallbackEngine, OpenVINOWhisper
+
+        # Remote engines hold almost no memory; a remote one with local backup does once the backup loaded.
+        return isinstance(stt, OpenVINOWhisper) or (isinstance(stt, FallbackEngine) and stt.local is not None)
+
+    def _load_key(self) -> str:
+        from .stt.engines import stt_device
+
+        if self.cfg.stt.backend == "remote":
+            return ""
+        from .models import whisper_path
+
+        return f"{whisper_path(self.cfg).name}-{stt_device(self.cfg)[0]}"
 
     def _load_stt(self) -> None:
-        self.stt_loading.emit()
+        key = self._load_key()
+        self.stt_loading.emit(load_estimate(key))
         self.status.emit(_("Loading speech engine…"))
+        t0 = time.monotonic()
         try:
             self.stt = create_engine(self.cfg, self.status.emit)
+            self._last_use = time.monotonic()
+            if key and getattr(self.stt, "device", "") and key.endswith("-" + self.stt.device):
+                save_load_time(key, self._last_use - t0)
             self.stt_ready.emit(self.stt.name, self.stt.device)
             self.status.emit(_("Ready · {engine}", engine=self.stt.name))
         except ModelMissing as exc:
@@ -89,14 +295,21 @@ class Controller(QObject):
         except Exception as exc:  # noqa: BLE001
             self.stt_error.emit(str(exc))
             self.status.emit(_("STT error: {error}", error=exc))
+        finally:
+            self._stt_loaded.set()  # wake whoever waits, loaded or not
 
     def reload_stt(self) -> None:
-        if self.stt:
-            self.stt.close()
-            self.stt = None
+        with self._stt_swap:
+            self._idle_unloaded = False
+            self._stt_loaded.clear()
+            if self.stt:
+                self.stt.close()
+                self.stt = None
         threading.Thread(target=self._load_stt, daemon=True).start()
 
     def shutdown(self) -> None:
+        if self.api is not None:
+            self.api.close()
         self._stop_captures()
         self.mic.stop()
         if self._llm:
@@ -139,8 +352,7 @@ class Controller(QObject):
             self.notify.emit(APP_NAME, _("A meeting transcription is in progress."))
 
     def start_dictation(self) -> None:
-        if self.stt is None:
-            self.notify.emit(APP_NAME, _("The speech engine is still loading…"))
+        if not self._stt_usable():
             return
         if self._mic_off_guard():
             return
@@ -161,7 +373,12 @@ class Controller(QObject):
         self._captures, self._segmenters = [cap], [seg]
         cap.start()
         self._set_mode(DICTATION)
-        self.notify.emit(_("Dictation"), _("Listening… press the shortcut again to finish"))
+        if self.stt is None:
+            self.notify.emit(_("Dictation"), _("Listening… The speech engine is still loading: your words are "
+                                               "kept and typed once it is ready. Press the shortcut again to "
+                                               "finish."))
+        else:
+            self.notify.emit(_("Dictation"), _("Listening… press the shortcut again to finish"))
 
     def stop_dictation(self) -> None:
         self._stop_captures()
@@ -170,10 +387,13 @@ class Controller(QObject):
         threading.Thread(target=self._finish_dictation, args=(futures,), daemon=True).start()
 
     def _finish_dictation(self, futures: list[Future]) -> None:
+        if futures and self.stt is None:
+            self.status.emit(_("Waiting for the speech engine to transcribe the dictation…"))
+        self._wait_engine()
         parts = []
         for f in futures:
             try:
-                t = f.result(timeout=120)
+                t = f.result(timeout=300)
                 if t:
                     parts.append(t)
             except Exception as exc:  # noqa: BLE001
@@ -182,7 +402,13 @@ class Controller(QObject):
         self.mic.set_no_signal(False)
         if text:
             d = self.cfg.dictation
-            how = deliver(text, d.output, d.xkb_layout, d.xkb_variant)
+            if self.own_window_active and d.output != "clipboard":
+                # Typed into this app's own window, the keystrokes would press its buttons (a space
+                # clicks the focused one). The text stays in the window's transcript only: nothing is
+                # typed, and the user's clipboard is left alone.
+                how = _("shown in this window only (it had the focus)")
+            else:
+                how = deliver(text, d.output, d.xkb_layout, d.xkb_variant)
             self.segment.emit(Segment(dt.datetime.now().strftime("%H:%M:%S"), "dictation", _("Dictation"), text))
             self.dictation_done.emit(text, how)
         else:
@@ -190,8 +416,24 @@ class Controller(QObject):
         self._set_mode(IDLE)
 
     def _stt(self, pcm: bytes) -> str:
-        assert self.stt
-        return clean_text(self.stt.transcribe(pcm, self.cfg.stt.language).text)
+        return clean_text(self._recognize(pcm).text)
+
+    def _recognize(self, pcm: bytes):
+        """Whisper with the user's vocabulary; output that only repeats the vocabulary is dropped."""
+        from .vocabulary import is_prompt_echo, whisper_prompt
+
+        prompt = whisper_prompt(self.cfg.vocabulary, self.cfg.stt.language or self.cfg.content_language)
+        with self._busy_lock:
+            self._busy += 1
+        try:
+            res = self._engine().transcribe(pcm, self.cfg.stt.language, prompt)
+        finally:
+            with self._busy_lock:
+                self._busy -= 1
+            self._last_use = time.monotonic()
+        if prompt and is_prompt_echo(res.text, prompt):
+            res.text = ""
+        return res
 
     # ------------------------------------------------------------ meeting
     def toggle_meeting(self, include_mic: bool = True) -> None:
@@ -203,14 +445,18 @@ class Controller(QObject):
             self.notify.emit(APP_NAME, _("Finish the current dictation first."))
 
     def start_meeting(self, include_mic: bool = True) -> None:
-        if self.stt is None:
-            self.notify.emit(APP_NAME, _("The speech engine is still loading…"))
+        if not self._stt_usable():
             return
         a = self.cfg.audio
         self.transcript = Transcript(self.cfg.output_path, "meeting", self.cfg.content_language)
         self._pending = []
         if self.cfg.diarization.enabled and self._speaker_id is None:
-            threading.Thread(target=self._load_diarization, daemon=True).start()
+            from .extras import diarization_available
+
+            if diarization_available():
+                threading.Thread(target=self._load_diarization, daemon=True).start()
+            else:
+                self.diarization_missing.emit()
 
         system_dev = devices.resolve_monitor(a.system_sink)
         channels = [("system", system_dev)] if system_dev else []
@@ -234,16 +480,23 @@ class Controller(QObject):
             self._add_channel(ch, dev)
         self._set_mode(MEETING)
         self.status.emit(_("Recording meeting → {path}", path=self.transcript.path))
+        if self.stt is None:
+            self.notify.emit(APP_NAME, _("Recording. The speech engine is still loading: the audio is kept and "
+                                         "the text appears as soon as it is ready."))
 
     def _add_channel(self, ch: str, dev: str) -> None:
         a = self.cfg.audio
         ts_holder = {"t": None}
-        seg = VADSegmenter(
-            create_vad(),
-            lambda pcm, ch=ch: self._pending.append(
-                self._pipe_pool.submit(self._meeting_task, ch, pcm, ts_holder["t"], time.monotonic())),
-            threshold=a.vad_threshold, silence_sec=a.silence_sec, max_sec=a.max_segment_sec,
-        )
+        def on_phrase(pcm: bytes) -> None:
+            echo = None
+            if ch == "mic" and a.echo_filter:
+                # Scored now, against the system audio of these same seconds: the phrase may wait for
+                # the engine (still loading) longer than that history is kept.
+                echo = echo_score(pcm, time.monotonic(), self._system)
+            self._pending.append(self._pipe_pool.submit(self._meeting_task, ch, pcm, ts_holder["t"], echo))
+
+        seg = VADSegmenter(create_vad(), on_phrase, threshold=a.vad_threshold, silence_sec=a.silence_sec,
+                           max_sec=a.max_segment_sec)
         wd = SignalWatchdog(a.dead_signal_sec, self.mic.set_no_signal) if ch == "mic" else None
 
         def on_block(block):
@@ -266,6 +519,11 @@ class Controller(QObject):
     def _capture_error(self, err: str) -> None:
         self.notify.emit(_("Audio capture failed"), err[:300])
 
+    def load_diarization(self) -> None:
+        """Load speaker identification now (it was just installed): later segments get speakers."""
+        if self._speaker_id is None:
+            threading.Thread(target=self._load_diarization, daemon=True).start()
+
     def _load_diarization(self) -> None:
         try:
             from .stt.diarization import SpeakerIdentifier
@@ -276,17 +534,17 @@ class Controller(QObject):
                 str(self.cfg.ecapa_path), d.speaker_threshold, threads=self.cfg.cpu_threads,
                 prefix=content_text(self.cfg.content_language, "participant"))
             self.status.emit(_("Speaker identification ready"))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - this meeting goes on without it (the setting is kept)
             self.status.emit(_("Speaker identification disabled: {error}", error=exc))
-            self.cfg.diarization.enabled = False
+            self.notify.emit(_("Speaker identification"), _("Speaker identification disabled: {error}",
+                                                             error=str(exc)[:200]))
 
-    def _meeting_task(self, ch: str, pcm: bytes, ts: str | None, t_end: float | None = None) -> None:
+    def _meeting_task(self, ch: str, pcm: bytes, ts: str | None, echo: tuple[float, float] | None = None) -> None:
         ts = ts or dt.datetime.now().strftime("%H:%M:%S")
-        a = self.cfg.audio
         system_talking = False
-        if ch == "mic" and a.echo_filter and t_end is not None:
+        if echo is not None:
             # Without headphones the mic hears the speakers; Whisper turns that into phantom text.
-            corr, active = echo_score(pcm, t_end, self._system)
+            corr, active = echo
             system_talking = active >= 0.3
             if system_talking and corr >= 0.6:
                 self.echo_dropped += 1
@@ -300,8 +558,7 @@ class Controller(QObject):
             except Exception as exc:  # noqa: BLE001
                 self.status.emit(_("Voice embedding failed: {error}", error=exc))
         try:
-            assert self.stt
-            res = self.stt.transcribe(pcm, self.cfg.stt.language)
+            res = self._recognize(pcm)
         except Exception as exc:  # noqa: BLE001
             self.status.emit(_("STT error: {error}", error=exc))
             return
@@ -316,6 +573,106 @@ class Controller(QObject):
             self.transcript.add(seg)
         self.segment.emit(seg)
 
+    # ------------------------------------------------------------ audio/video file
+    def transcribe_file(self, path: str) -> None:
+        """Transcribe an audio or video file as fast as the hardware allows (not in real time)."""
+        if self.mode != IDLE:
+            self.notify.emit(APP_NAME, _("Finish the current recording first."))
+            return
+        if not self._stt_usable():
+            return
+        self._file_cancel = False
+        self.transcript = Transcript(self.cfg.output_path, "file", self.cfg.content_language, source=path)
+        if self.cfg.diarization.enabled and self._speaker_id is None:
+            from .extras import diarization_available
+
+            if diarization_available():
+                self._load_diarization()  # this thread waits: every segment needs it
+        self._set_mode(FILE)
+        threading.Thread(target=self._transcribe_file, args=(path,), name="file", daemon=True).start()
+
+    def cancel_file(self) -> None:
+        self._file_cancel = True
+
+    def _transcribe_file(self, path: str) -> None:
+        from .audio.capture import BLOCK_SAMPLES
+        from .audio.decode import DecodeError, duration, iter_pcm
+        from .config import SAMPLE_RATE
+
+        a, tr = self.cfg.audio, self.transcript
+        assert tr is not None
+        total = duration(path)
+        self.status.emit(_("Transcribing {file}…", file=Path(path).name))
+        jobs: list[tuple[float, Future]] = []  # (end second, result) in file order
+        pos = {"n": 0, "start": 0}
+
+        def on_segment(pcm: bytes) -> None:
+            ts = str(dt.timedelta(seconds=int(pos["start"] / SAMPLE_RATE))).zfill(8)
+            jobs.append((pos["n"] / SAMPLE_RATE, self._pipe_pool.submit(self._file_task, pcm, ts)))
+
+        # Same phrase cuts as a meeting: shorter phrases keep one speaker each (better identification).
+        seg = VADSegmenter(create_vad(), on_segment, threshold=a.vad_threshold, silence_sec=a.silence_sec,
+                           max_sec=a.max_segment_sec)
+        try:
+            for chunk in iter_pcm(path):
+                for i in range(0, len(chunk) - BLOCK_SAMPLES + 1, BLOCK_SAMPLES):
+                    was = seg.speaking
+                    seg.feed(chunk[i:i + BLOCK_SAMPLES])
+                    if seg.speaking and not was:
+                        pos["start"] = max(0, pos["n"] - int(0.3 * SAMPLE_RATE))  # pre-roll
+                    pos["n"] += BLOCK_SAMPLES
+                if self._file_cancel:
+                    break
+                while len(jobs) > 64 and not jobs[0][1].done():  # don't decode far ahead of Whisper
+                    time.sleep(0.05)
+                self._drain(jobs, tr, total)
+            seg.flush()
+        except DecodeError as exc:
+            self.notify.emit(_("The file could not be read"), str(exc)[:300])
+        for end, fut in jobs:
+            if self._file_cancel:
+                fut.cancel()
+        self._drain(jobs, tr, total, wait=True)
+        self.transcript = None
+        if not tr.segments:
+            self.status.emit(_("No speech was found in the file"))
+            self._set_mode(IDLE)
+            return
+        self._finish_transcript(tr, _("Transcript saved"))
+
+    def _drain(self, jobs: list, tr: Transcript, total: float, wait: bool = False) -> None:
+        """Add finished segments in file order."""
+        while jobs and (wait or jobs[0][1].done()):
+            end, fut = jobs.pop(0)
+            try:
+                seg = fut.result()
+            except Exception:  # noqa: BLE001 - cancelled or failed: the status bar already said why
+                seg = None
+            if seg is not None:
+                with self._lock:
+                    tr.add(seg)
+                self.segment.emit(seg)
+            self.file_progress.emit(end, total)
+
+    def _file_task(self, pcm: bytes, ts: str) -> Segment | None:
+        if self._file_cancel:
+            return None
+        emb, dur, speaker = None, len(pcm) / 32000, self.cfg.system_label
+        if self._speaker_id is not None:
+            try:
+                emb, dur = self._speaker_id.embedding(pcm)
+                with self._lock:
+                    speaker = self._speaker_id.identify(emb, dur, self.cfg.system_label)
+            except Exception as exc:  # noqa: BLE001
+                self.status.emit(_("Voice embedding failed: {error}", error=exc))
+        try:
+            res = self._recognize(pcm)
+        except Exception as exc:  # noqa: BLE001
+            self.status.emit(_("STT error: {error}", error=exc))
+            return None
+        text = clean_text(res.text)
+        return Segment(ts, "system", speaker, text, emb, dur, res.seconds) if text else None
+
     def stop_meeting(self) -> None:
         self._stop_captures()
         self._set_mode(PROCESSING)
@@ -323,6 +680,7 @@ class Controller(QObject):
 
     def _finish_meeting(self) -> None:
         self.status.emit(_("Processing pending segments…"))
+        self._wait_engine()
         for f in list(self._pending):
             try:
                 f.result(timeout=180)
@@ -335,18 +693,23 @@ class Controller(QObject):
             self.status.emit(_("No speech was transcribed in the meeting"))
             self._set_mode(IDLE)
             return
+        self._finish_transcript(tr, _("Meeting saved"))
+
+    def _finish_transcript(self, tr: Transcript, saved: str) -> None:
         if self._speaker_id is not None:
             from .stt.diarization import consolidate
 
-            n = consolidate(tr.segments, self.cfg.diarization.cluster_distance,
-                            content_text(tr.lang, "participant"))
+            prefix = content_text(tr.lang, "participant")
+            before = [s.speaker for s in tr.segments]
+            n = consolidate(tr.segments, self.cfg.diarization.cluster_distance, prefix)
+            keep_user_names(tr.segments, before, prefix, (self.cfg.system_label, self.cfg.mic_label))
             if n:
                 self.status.emit(_("Merged into {n} participants", n=n))
                 self.speakers_changed.emit()
             self._speaker_id.speakers.clear()
         path = tr.rewrite()
         self.last_transcript = tr
-        self.notify.emit(_("Meeting saved"), str(path))
+        self.notify.emit(saved, str(path))
         self._set_mode(IDLE)
         if self.cfg.llm.auto_summary:
             self.summarize(tr)
@@ -379,7 +742,8 @@ class Controller(QObject):
             self.summary_started.emit(label)
             self._llm.on_thinking = lambda s: self.status.emit(
                 _("{model} is reasoning… {seconds} s", model=label, seconds=int(s)))
-            prompt = load_prompt(self.cfg.llm.prompt, tr.lang).format(transcript=tr.text())
+            prompt = load_prompt(self.cfg.llm.prompt, tr.lang, self.cfg.vocabulary,
+                                 self.summary_notes).format(transcript=tr.text())
             out = self._llm.complete(prompt, self.summary_chunk.emit)
             if not out.strip():
                 if self._summary_cancelled:

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -35,6 +34,7 @@ class STTConfig:
     remote_api_key: str = ""
     # If the server or API fails, transcribe with the local Whisper (when it is downloaded).
     fallback_local: bool = True
+    unload_after_min: int = 15  # free the local model's memory after N idle minutes (0 = keep it loaded)
     language: str = "es"  # Whisper language code; "" = auto-detect
 
 
@@ -56,8 +56,13 @@ class AudioConfig:
 @dataclass
 class DiarizationConfig:
     enabled: bool = True
+    # True once the user set "enabled" in Preferences. Versions before 0.3 turned it off by
+    # themselves when the extra packages were missing; such configs are switched back on.
+    user_set: bool = False
     speaker_threshold: float = 0.40
-    cluster_distance: float = 0.58
+    # Measured on a real 4-person meeting: centroids from phrases of 3 s or more give the right count
+    # for distances 0.60-0.65 (0.58 split the person with the shortest phrases in two).
+    cluster_distance: float = 0.62
     model_dir: str = ""  # "" = <models_dir>/ecapa-voxceleb (downloaded on demand)
 
 
@@ -98,6 +103,14 @@ class AppConfig:
     diarization: DiarizationConfig = field(default_factory=DiarizationConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
     dictation: DictationConfig = field(default_factory=DictationConfig)
+    # Names and terms, one per line ("term" or "term: definition"): see vocabulary.py
+    vocabulary: str = ""
+    # OpenAI-compatible endpoint for other programs (server.py), on 127.0.0.1 only
+    check_updates: bool = True  # ask GitHub once a day whether there is a newer release
+    update_checked: float = 0.0  # time of the last check
+    update_notified: str = ""  # last version announced in a notification (once per version)
+    api_server: bool = False
+    api_port: int = 8182
     ui_language: str = "auto"  # auto | en | es
     output_dir: str = ""  # "" = ~/Transcripts (English) or ~/Transcripciones (Spanish)
     models_dir: str = ""  # "" = ~/.local/share/local-transcriptor/models
@@ -150,6 +163,10 @@ class AppConfig:
         if CONFIG_FILE.exists():
             try:
                 _merge(cfg, json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
+                if not cfg.diarization.enabled and not cfg.diarization.user_set:
+                    cfg.diarization.enabled = True  # turned off by an older version, not by the user
+                if cfg.diarization.cluster_distance == 0.58:  # the old default, saved by every older version
+                    cfg.diarization.cluster_distance = DiarizationConfig.cluster_distance
             except (json.JSONDecodeError, OSError) as exc:  # corrupt config: keep defaults
                 print(f"[{APP_ID}] invalid config, using defaults: {exc}")
         return cfg

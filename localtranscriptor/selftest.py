@@ -16,8 +16,32 @@ import sys
 import time
 import traceback
 import wave
+from pathlib import Path
 
 import numpy as np
+
+
+def _make_video(wav: str, out: str) -> None:
+    import av
+    import numpy as np
+
+    pcm = np.frombuffer(_read_wav_16k(wav), dtype=np.int16)
+    with av.open(out, "w") as c:
+        a = c.add_stream("aac", rate=16000, layout="mono")
+        v = c.add_stream("mpeg4", rate=10)
+        v.width, v.height, v.pix_fmt = 64, 64, "yuv420p"
+        for i in range(0, len(pcm), 1024):
+            fr = av.AudioFrame.from_ndarray(pcm[i:i + 1024].reshape(1, -1), format="s16", layout="mono")
+            fr.sample_rate = 16000
+            for p in a.encode(fr):
+                c.mux(p)
+        for i in range(int(len(pcm) / 16000 * 10)):
+            img = av.VideoFrame.from_ndarray(np.full((64, 64, 3), i * 9 % 255, np.uint8), format="rgb24")
+            for p in v.encode(img.reformat(format="yuv420p")):
+                c.mux(p)
+        for s in (a, v):
+            for p in s.encode(None):
+                c.mux(p)
 
 
 def _read_wav_16k(path: str) -> bytes:
@@ -113,9 +137,10 @@ def run(args) -> int:
 
         return ", ".join(f"{k}={'yes' if v.available else 'no'}" for k, v in detect(AppConfig().llm).items())
 
-    if args.wav:
-        @step("Whisper transcription (CPU)")
-        def _stt():
+    engine = []
+
+    def _engine():
+        if not engine:
             from . import models
             from .config import AppConfig
             from .stt.engines import OpenVINOWhisper
@@ -127,13 +152,34 @@ def run(args) -> int:
             path = models.whisper_path(cfg)
             if not models.is_valid_model_dir(path):
                 models.download_whisper(cfg)
-            eng = OpenVINOWhisper(str(path), "CPU", args.language)
-            res = eng.transcribe(_read_wav_16k(args.wav), args.language)
-            text = res.text.lower()
-            missing = [w for w in args.expect if w.lower() not in text]
-            if missing:
-                raise AssertionError(f"{res.text!r} lacks {missing}")
-            return f"{res.text!r} in {res.seconds:.1f}s for {res.audio_seconds:.1f}s of audio on {eng.device}"
+            engine.append(OpenVINOWhisper(str(path), "CPU", args.language))
+        return engine[0]
+
+    def _check(res) -> str:
+        missing = [w for w in args.expect if w.lower() not in res.text.lower()]
+        if missing:
+            raise AssertionError(f"{res.text!r} lacks {missing}")
+        return f"{res.text!r} in {res.seconds:.1f}s for {res.audio_seconds:.1f}s of audio on {engine[0].device}"
+
+    if args.wav:
+        @step("Whisper transcription (CPU)")
+        def _stt():
+            return _check(_engine().transcribe(_read_wav_16k(args.wav), args.language))
+
+    if args.media:
+        @step("Audio/video file (FFmpeg decoding)")
+        def _media():
+            from .audio.decode import decode_all, duration
+
+            if args.media == "auto":  # a video made from --wav: AAC audio + MPEG-4 video in .mp4
+                import tempfile
+
+                args.media = str(Path(tempfile.mkdtemp()) / "speech.mp4")
+                _make_video(args.wav, args.media)
+            pcm = decode_all(args.media)
+            if not len(pcm):
+                raise AssertionError("no audio decoded")
+            return f"{duration(args.media):.1f}s · " + _check(_engine().transcribe(pcm.tobytes(), args.language))
 
     failed = [n for n, ok, _d in results if not ok]
     print("selftest:", "OK" if not failed else f"FAILED ({', '.join(failed)})", flush=True)
@@ -143,6 +189,8 @@ def run(args) -> int:
 def add_parser(sub) -> None:
     s = sub.add_parser("selftest", help="check this build end to end (for CI)")
     s.add_argument("--wav", help="speech recording to transcribe (16-bit PCM WAV)")
+    s.add_argument("--media", help="audio or video file to decode and transcribe (any FFmpeg format); "
+                                   "'auto' makes an .mp4 from --wav")
     s.add_argument("--expect", nargs="*", default=[], help="words the transcription must contain")
     s.add_argument("--model", default="whisper-base-int8-ov")
     s.add_argument("--models-dir", default="")

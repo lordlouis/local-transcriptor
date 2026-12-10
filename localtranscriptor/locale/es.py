@@ -73,7 +73,6 @@ ES.update({
     "{state}. Dictation is not receiving audio.": "{state}. El dictado no está recibiendo voz.",
     "{state}. Turn it on to dictate.": "{state}. Actívalo para dictar.",
     "A meeting transcription is in progress.": "Hay una transcripción de reunión en curso.",
-    "The speech engine is still loading…": "El motor de voz aún se está cargando…",
     "Dictation": "Dictado",
     "Listening… press the shortcut again to finish": "Escuchando… pulsa el atajo de nuevo para terminar",
     "No speech detected": "No se detectó voz",
@@ -111,7 +110,6 @@ ES.update({
     "custom path": "ruta propia",
     "local-transcriptor setup  (downloads ~{size} MB)": "local-transcriptor setup  (descarga ~{size} MB)",
     "Speaker identification": "Identificación de hablantes",
-    "optional; disabled": "opcional; desactivada",
     "Sound server": "Servidor de sonido",
     "Desktop": "Escritorio",
     "sudo usermod -aG input $USER  and the dotool udev rule (80-dotool.rules)":
@@ -167,7 +165,6 @@ ES.update({
         "descarga el modelo Whisper si falta, aunque se den otras opciones",
     "Whisper model: {path} {state}": "Modelo Whisper: {path} {state}",
     "Downloading the ECAPA speaker identification model…": "Descargando modelo ECAPA de identificación de hablantes…",
-    "ECAPA model: {path} ✔": "Modelo ECAPA: {path} ✔",
     "GNOME not available: bind «local-transcriptor-ctl dictate|meeting» by hand":
         "GNOME no disponible: configura los atajos a mano con «local-transcriptor-ctl dictate|meeting»",
     "Old shortcuts repointed: {n}": "Atajos antiguos reapuntados: {n}",
@@ -221,7 +218,6 @@ ES.update({
     "Microphone": "Micrófono",
     "System": "Sistema",
     "Live transcript": "Transcripción en vivo",
-    "Clear": "Limpiar",
     "Copy": "Copiar",
     "Generate summary": "Generar resumen",
     "Cancel": "Cancelar",
@@ -508,4 +504,254 @@ ES.update({
     "Preparing Whisper for the {device}: about 2 minutes, only after installing or updating · {elapsed}":
         "Preparando Whisper para la {device}: unos 2 minutos, solo tras instalar o actualizar · {elapsed}",
     "Preparing Whisper for the {device} took too long": "Preparar Whisper para la {device} tardó demasiado",
+    'All files (*)':
+        'Todos los archivos (*)',
+    'Audio and video ({exts})':
+        'Audio y video ({exts})',
+    'Cancel file transcription':
+        'Cancelar transcripción del archivo',
+    'Cancelled':
+        'Cancelado',
+    'Cancelling…':
+        'Cancelando…',
+    'Check for new versions once a day (one anonymous request to GitHub)':
+        'Buscar versiones nuevas una vez al día (una consulta anónima a GitHub)',
+    'Check for updates':
+        'Buscar actualizaciones',
+    'Checking…':
+        'Consultando…',
+    'Could not check: {error}':
+        'No se pudo consultar: {error}',
+    'Download the installer':
+        'Descargar el instalador',
+    'Downloading torch and speechbrain (~{mb} MB)…':
+        'Descargando torch y speechbrain (~{mb} MB)…',
+    'Edit':
+        'Editar',
+    'Edit the transcript text (also while recording)':
+        'Editar el texto de la transcripción (también mientras graba)',
+    'Endpoint for other programs: {url}':
+        'Endpoint para otros programas: {url}',
+    'Engine: freed (loads when needed)':
+        'Motor: liberado (se carga al usarlo)',
+    'Find':
+        'Buscar',
+    'Find and replace (Ctrl+F, Ctrl+H)':
+        'Buscar y reemplazar (Ctrl+F, Ctrl+H)',
+    'Find…':
+        'Buscar…',
+    'Finish the current recording first.':
+        'Termina primero la grabación en curso.',
+    'Free memory when idle for':
+        'Liberar memoria tras estar sin uso',
+    'Install speaker identification (~{mb} MB)…':
+        'Instalar identificación de hablantes (~{mb} MB)…',
+    'Installed ✔':
+        'Instalada ✔',
+    'Let other programs on this computer use the speech engine':
+        'Permitir que otros programas de esta computadora usen el motor de voz',
+    'Local Whisper is set as the backup, but its model is not downloaded: if the service fails, phrases are lost. Download it in Preferences → Speech to text.':
+        'Whisper local está como respaldo, pero su modelo no está descargado: si el servicio falla, se pierden frases. Descárgalo en Preferencias → Voz a texto.',
+    'Match case':
+        'Mayúsculas/minúsculas',
+    'Next (Enter)':
+        'Siguiente (Enter)',
+    'No speech was found in the file':
+        'No se encontró voz en el archivo',
+    'Open the download page':
+        'Abrir la página de descarga',
+    'OpenAI-compatible API at http://127.0.0.1:{port}/v1 (audio/transcriptions), for example for Open WebUI, scripts or another dictation app. Only this computer can connect; requests wait their turn with dictation and meetings.':
+        'API compatible con OpenAI en http://127.0.0.1:{port}/v1 (audio/transcriptions), por ejemplo para Open WebUI, scripts u otra app de dictado. Solo esta computadora puede conectarse; las peticiones esperan su turno con el dictado y las reuniones.',
+    'Participants':
+        'Participantes',
+    'Participants…':
+        'Participantes…',
+    'Port':
+        'Puerto',
+    'Port {port} is in use; the endpoint for other programs was not started ({error}).':
+        'El puerto {port} está ocupado; no se inició el endpoint para otros programas ({error}).',
+    'Preferences → Audio → Install speaker identification':
+        'Preferencias → Audio → Instalar identificación de hablantes',
+    'Previous (Shift+Enter)':
+        'Anterior (Shift+Enter)',
+    'Ready: the next meeting tells the participants apart.':
+        'Listo: la próxima reunión distinguirá a los participantes.',
+    'Rename the participants':
+        'Renombrar a los participantes',
+    'Replace':
+        'Reemplazar',
+    'Replace all':
+        'Reemplazar todo',
+    'Replace with':
+        'Reemplazar con',
+    'Save edits':
+        'Guardar cambios',
+    'Speaker identification installed':
+        'Identificación de hablantes instalada',
+    'Speaker identification is turned on but not installed, so this meeting labels the system audio as «{system}». Install it now (~{mb} MB)? The meeting keeps recording meanwhile.':
+        'La identificación de hablantes está activada pero no instalada, así que esta reunión etiqueta el audio del sistema como «{system}». ¿Instalarla ahora (~{mb} MB)? La reunión sigue grabando mientras tanto.',
+    'Speech engine freed from memory after {n} minutes without use; it loads again when needed':
+        'Motor de voz liberado de la memoria tras {n} minutos sin uso; se vuelve a cargar cuando haga falta',
+    'Tells the participants apart in the system audio (Participant 1, 2…), on the CPU. Downloads torch and speechbrain (~{mb} MB) into your user folder: it is kept when {app} is updated and needs no administrator password.':
+        'Distingue a los participantes en el audio del sistema (Participante 1, 2…), en la CPU. Descarga torch y speechbrain (~{mb} MB) en tu carpeta de usuario: se conserva al actualizar {app} y no pide contraseña de administrador.',
+    'The ECAPA model could not be downloaded (exit {code})':
+        'No se pudo descargar el modelo ECAPA (salida {code})',
+    'The endpoint for other programs was not started: the speech engine is set to that same address, and it would call itself.':
+        'No se inició el endpoint para otros programas: el motor de voz apunta a esa misma dirección y se llamaría a sí mismo.',
+    'The file could not be read':
+        'No se pudo leer el archivo',
+    'The installation failed (exit {code})':
+        'La instalación falló (salida {code})',
+    'The model takes about 2 GB of memory. Freed, it loads again in a few seconds the next time you dictate or record; audio is captured meanwhile, nothing is lost.':
+        'El modelo ocupa unos 2 GB de memoria. Liberado, se vuelve a cargar en unos segundos la próxima vez que dictes o grabes; el audio se captura mientras tanto, no se pierde nada.',
+    'The speech engine is not loaded':
+        'El motor de voz no está cargado',
+    'The transcript has no participants yet.':
+        'La transcripción aún no tiene participantes.',
+    'There is no transcript yet.':
+        'Aún no hay transcripción.',
+    'Transcribe audio or video file':
+        'Transcribir archivo de audio o video',
+    'Transcribe audio or video file…':
+        'Transcribir archivo de audio o video…',
+    'Transcribing {file}…':
+        'Transcribiendo {file}…',
+    'Transcribing · {file}':
+        'Transcribiendo · {file}',
+    'Transcript saved':
+        'Transcripción guardada',
+    'Transcript saved to {path}':
+        'Transcripción guardada en {path}',
+    'Type the real name of each participant. While recording, later phrases of that voice get the new name too.':
+        'Escribe el nombre real de cada participante. Si está grabando, las siguientes frases de esa voz también reciben el nombre nuevo.',
+    'Version {version} is available.':
+        'Está disponible la versión {version}.',
+    'Version {version} is available. Download it from Help → About.':
+        'Está disponible la versión {version}. Descárgala desde Ayuda → Acerca de.',
+    'Vocabulary':
+        'Vocabulario',
+    'What is new':
+        'Novedades',
+    'Whisper reads the first {used} of {total} terms (it only takes a short text); put the ones it gets wrong most at the top. The LLM gets all of them.':
+        'Whisper lee los primeros {used} de {total} términos (solo acepta un texto corto); pon arriba los que más escribe mal. El LLM los recibe todos.',
+    'Whole words':
+        'Palabras completas',
+    'You have the latest version ({version}).':
+        'Tienes la versión más reciente ({version}).',
+    'never':
+        'nunca',
+    'optional; not installed':
+        'opcional; no instalada',
+    '{name} ({n} phrases)':
+        '{name} ({n} frases)',
+    '{n} replacements':
+        '{n} reemplazos',
+    '{pct}% · {done} of {total} · {speed}× · {left} left':
+        '{pct}% · {done} de {total} · {speed}× · faltan {left}',
+    '{total} terms.':
+        '{total} términos.',
+    '⬆ Version {version} available':
+        '⬆ Versión {version} disponible',
+    'Engine: loading · about {n} s left':
+        'Motor: cargando · faltan unos {n} s',
+    'Engine: loading · almost ready':
+        'Motor: cargando · casi listo',
+    'Engine: loading · {n} s':
+        'Motor: cargando · {n} s',
+    'Listening… The speech engine is still loading: your words are kept and typed once it is ready. Press the shortcut again to finish.':
+        'Escuchando… El motor de voz aún se está cargando: lo que digas se guarda y se escribe en cuanto esté listo. Vuelve a pulsar el atajo para terminar.',
+    'Recording. The speech engine is still loading: the audio is kept and the text appears as soon as it is ready.':
+        'Grabando. El motor de voz aún se está cargando: el audio se guarda y el texto aparece en cuanto esté listo.',
+    'The speech engine could not be loaded. Check Preferences → Speech to text.':
+        'No se pudo cargar el motor de voz. Revisa Preferencias → Voz a texto.',
+    'Waiting for the speech engine to transcribe the dictation…':
+        'Esperando al motor de voz para transcribir el dictado…',
+    'Whisper is set to the NPU, which does not accept the vocabulary: Whisper will not use it (the summary still does). To use it, choose AUTO or a GPU as the Whisper device in Speech to text.':
+        'Whisper está configurado en la NPU, que no acepta el vocabulario: Whisper no lo usará (el resumen sí). Para usarlo, elige AUTO o una GPU como dispositivo de Whisper en Voz a texto.',
+    'Whisper runs on the integrated GPU because the vocabulary has words: the NPU cannot use it. With an empty vocabulary it runs on the NPU.':
+        'Whisper corre en la GPU integrada porque el vocabulario tiene palabras: la NPU no puede usarlo. Con el vocabulario vacío corre en la NPU.',
+    'With these words, Whisper runs on the {gpu} instead of the NPU. With an empty list it goes back to the NPU.':
+        'Con estas palabras, Whisper corre en la {gpu} en lugar de la NPU. Con la lista vacía vuelve a la NPU.',
+    'Words that Whisper tends to write wrong: names of people and companies, acronyms, technical terms. Write one per line, spelled exactly as you want it in the transcript.\n\nHow it is used: together with each phrase of audio, {app} gives Whisper this list as text heard just before it. Whisper then prefers these spellings when it hears something that sounds alike, for example «PostgreSQL» instead of «post gres cual», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper and with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). On a computer with an NPU, the device AUTO runs Whisper on the integrated GPU while this list has words (the NPU cannot take it; in tests the integrated GPU was also faster and used less energy), and on the NPU when it is empty.\n\nThe LLM also gets the list, so the summary writes the names correctly. Nothing in the transcript is replaced afterwards.':
+        'Palabras que Whisper suele escribir mal: nombres de personas y empresas, siglas, términos técnicos. Escribe una por línea, tal como la quieres en la transcripción.\n\nCómo se usa: junto con cada frase de audio, {app} le pasa a Whisper esta lista como si fuera texto dicho justo antes. Así Whisper prefiere estas formas de escribir cuando oye algo parecido, por ejemplo «PostgreSQL» en vez de «post gres cual», o «Kubernetes» en vez de «kaburn heats». También corrige pronunciaciones que nunca anotaste. Funciona en dictado, reuniones y archivos de audio/video, con Whisper local y con servidores o APIs que aceptan prompt (OpenAI, Groq, faster-whisper). En un equipo con NPU, el dispositivo AUTO corre Whisper en la GPU integrada mientras esta lista tenga palabras (la NPU no puede recibirla; en las pruebas la GPU integrada además fue más rápida y gastó menos energía), y en la NPU cuando está vacía.\n\nEl LLM también recibe la lista, para que el resumen escriba bien los nombres. Después no se reemplaza nada en la transcripción.',
+    'You can start a dictation or a meeting now: the audio is recorded and transcribed as soon as the engine is ready.':
+        'Ya puedes empezar un dictado o una reunión: el audio se graba y se transcribe en cuanto el motor esté listo.',
+    'recording, text comes when ready':
+        'grabando, el texto llega al estar listo',
+    'vocabulary':
+        'vocabulario',
+    'Copy the summary (Markdown)':
+        'Copiar el resumen (Markdown)',
+    'Copy the transcript':
+        'Copiar la transcripción',
+    'Extra instructions for the summary (optional): who took part (e.g. «Participants: Ana, Luis, Marco»), what it was about, what to focus on…':
+        'Instrucciones adicionales para el resumen (opcional): quiénes participaron (p. ej. «Participantes: Ana, Luis, Marco»), de qué trató, en qué enfocarse…',
+    'Redo':
+        'Rehacer',
+    'Redo (Ctrl+Shift+Z)':
+        'Rehacer (Ctrl+Mayús+Z)',
+    'Sent to the LLM with the transcript, also for the automatic summary at the end of a meeting. Kept until you clear it.':
+        'Se envían al LLM junto con la transcripción, también en el resumen automático al terminar una reunión. Se conservan hasta que las borres.',
+    'Summary copied':
+        'Resumen copiado',
+    'Undo':
+        'Deshacer',
+    'Undo (Ctrl+Z)':
+        'Deshacer (Ctrl+Z)',
+    'shown in this window only (it had the focus)':
+        'solo se muestra en esta ventana (tenía el foco)',
+    'Where Whisper runs. AUTO uses the NPU, or the integrated GPU while the vocabulary has words. Change it only to compare devices or if one fails.':
+        'Dónde corre Whisper. AUTO usa la NPU, o la GPU integrada mientras el vocabulario tenga palabras. Cámbialo solo para comparar dispositivos o si uno falla.',
+    'Bigger models make fewer mistakes but load slower and use more memory. ✔ = already downloaded.':
+        'Los modelos grandes se equivocan menos, pero cargan más lento y usan más memoria. ✔ = ya descargado.',
+    'A Whisper model in OpenVINO format that you got yourself; it replaces the catalog model.':
+        'Un modelo de Whisper en formato OpenVINO que conseguiste por tu cuenta; reemplaza al del catálogo.',
+    'Where downloaded models are kept (1–2 GB each). Move it to a disk with more space if needed.':
+        'Dónde se guardan los modelos descargados (1–2 GB cada uno). Muévelo a un disco con más espacio si hace falta.',
+    'The language people speak. A fixed language is faster and more accurate; auto-detect suits meetings that mix languages.':
+        'El idioma que se habla. Con un idioma fijo es más rápido y preciso; la detección automática sirve para reuniones que mezclan idiomas.',
+    'After this long without use the model is freed (about 2 GB). It loads again by itself; audio is not lost.':
+        'Tras este tiempo sin uso se libera el modelo (unos 2 GB). Vuelve a cargarse solo; no se pierde audio.',
+    'The microphone for dictation and for your voice in meetings.':
+        'El micrófono para el dictado y para tu voz en las reuniones.',
+    'How sure the detector must be that someone is talking. Raise it if noise turns into text; lower it if quiet words are lost.':
+        'Qué tan seguro debe estar el detector de que alguien habla. Súbelo si el ruido se vuelve texto; bájalo si se pierden palabras dichas en voz baja.',
+    'The pause that closes a phrase in meetings. Longer: fewer, more complete phrases, but text shows up later.':
+        'La pausa que cierra una frase en reuniones. Más larga: frases menos y más completas, pero el texto aparece después.',
+    'The same while dictating; each phrase is transcribed as soon as it closes.':
+        'Lo mismo al dictar; cada frase se transcribe en cuanto se cierra.',
+    'A phrase that goes on without a pause is cut at this length. Whisper reads at most 30 s at a time.':
+        'Una frase que sigue sin pausa se corta a esta duración. Whisper lee como máximo 30 s a la vez.',
+    'If the microphone sends pure silence this long (muted or unplugged), {app} warns you.':
+        'Si el micrófono manda silencio absoluto durante este tiempo (silenciado o desconectado), {app} te avisa.',
+    'Tells apart the people heard in system audio (Participant 1, 2…); the summary then puts names on them. Uses the CPU and about 1 GB of packages.':
+        'Distingue a las personas que se oyen en el audio del sistema (Participante 1, 2…); el resumen luego les pone nombre. Usa la CPU y cerca de 1 GB de paquetes.',
+    'CPU cores for voice detection and speaker identification. More is faster, but leaves less for other programs.':
+        'Núcleos de CPU para detectar voz e identificar participantes. Más es más rápido, pero deja menos para otros programas.',
+    'The name on your own lines in the transcript.':
+        'El nombre en tus propias líneas de la transcripción.',
+    'The name on system-audio lines when speakers are not identified.':
+        'El nombre en las líneas del audio del sistema cuando no se identifican participantes.',
+    'Where dictated text goes. While a {app} window has the focus, nothing is typed: the text stays in that window.':
+        'A dónde va el texto dictado. Mientras una ventana de {app} tenga el foco no se teclea nada: el texto se queda en esa ventana.',
+    'Where transcripts and summaries are saved, as Markdown files.':
+        'Dónde se guardan las transcripciones y resúmenes, como archivos Markdown.',
+    'Change it only if Ollama runs on another port or computer.':
+        'Cámbiala solo si Ollama corre en otro puerto o en otra computadora.',
+    'At startup, look on this computer for OpenAI-compatible servers and offer them as providers.':
+        'Al iniciar, busca en esta computadora servidores compatibles con OpenAI y los ofrece como proveedores.',
+    'Any program that reads a prompt and prints the answer, for an LLM that is not in the list.':
+        'Cualquier programa que lea un prompt e imprima la respuesta, para un LLM que no está en la lista.',
+    'Lower: more literal summaries. Higher: freer wording. 0.2–0.4 suits minutes.':
+        'Más baja: resúmenes más literales. Más alta: redacción más libre. 0.2–0.4 va bien para minutas.',
+    'Lets {app} call OpenAI, Anthropic and others directly with the keys Goose already has, without going through Goose.':
+        'Permite que {app} llame directamente a OpenAI, Anthropic y otros con las claves que Goose ya tiene, sin pasar por Goose.',
+    'Language of windows and menus. Summaries follow the language spoken in the meeting.':
+        'Idioma de ventanas y menús. Los resúmenes siguen el idioma que se habla en la reunión.',
+    'Opens {app} when you log in, so the shortcuts work right away.':
+        'Abre {app} al iniciar sesión, para que los atajos funcionen desde el principio.',
+    'Starts in the tray without showing the window.':
+        'Inicia en la bandeja sin mostrar la ventana.',
+    'Only if typed text comes out with wrong characters (é, ñ, @): your keyboard layout, for example latam or es.':
+        'Solo si el texto tecleado sale con caracteres equivocados (é, ñ, @): tu distribución de teclado, por ejemplo latam o es.',
 })

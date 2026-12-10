@@ -24,20 +24,37 @@ The interface is available in English and Spanish.
 
 | Feature | How |
 |---|---|
-| **Dictation** into any window | Press the global shortcut, speak, press it again. Phrases are transcribed *while* you speak, so the text appears almost instantly. It is typed with `dotool`/`ydotool` or copied to the clipboard. |
+| **Dictation** into any window | Press the global shortcut, speak, press it again. Phrases are transcribed *while* you speak, so the text appears almost instantly. It is typed with `dotool`/`ydotool` or copied to the clipboard. If this app's own window has the focus, the text is only shown there (typing into it would press its buttons). |
 | **Meeting / system audio** | Records your microphone and the audio output (Meet, Teams, Zoom…). It identifies speakers and saves `~/Transcripts/meeting_*.md` live. Without headphones, phrases your mic only picked up from the speakers are filtered out. |
 | **LLM minutes** | Detects which LLMs are installed and lists their providers and models. The summary streams in and replaces "Participant N" with real names. Besides the built-in minutes prompt (editable per language) you can create your own prompts and pick one in the window. |
 | **Microphone off** | Detects software mute (key, GNOME), 0 % volume and hardware switches (dead signal). It blocks dictation, warns you and changes the tray icon. |
+| **Audio and video files** | *File → Transcribe audio or video file* (Ctrl+T) or drop the file on the window: mp3, m4a, wav, ogg, mp4, mkv, webm, mov… (FFmpeg via PyAV, bundled). Transcribed as fast as the hardware allows, with speaker identification, progress and cancel. |
+| **Edit transcripts** | Rename participants (also during a meeting: later phrases of that voice keep the name), edit the text live or afterwards with undo/redo, find and replace (Ctrl+F / Ctrl+H). |
+| **Summary instructions** | A box above the summary takes extra instructions for the LLM (what the meeting was about, what to focus on, the format). They are sent with the transcript, also for the automatic summary, until you clear them. The summary has a copy button (Markdown). |
+| **No waiting for the engine** | Dictations and meetings can start while the speech engine is still loading: the audio is kept and transcribed in order once it is ready. The window shows the progress and an estimate based on the previous load. |
+| **Vocabulary** | *Preferences → Vocabulary*: names, acronyms and technical terms Whisper tends to write wrong. Whisper gets them with each phrase as preceding text and prefers those spellings (in a test with Spanish speech: 22 → 27 of 31 terms right); the summary uses them too, with an optional definition per term (`term: definition`). Whisper reads about 600 characters of terms (the tab says how many fit). The NPU pipeline cannot take a prompt (OpenVINO limit), so with device AUTO Whisper runs on the integrated GPU while the vocabulary has words, and on the NPU when it is empty: see [Hardware placement](#hardware-placement). Words that sound like common ones (e.g. Spanish «CLABE» / «clave») can still come out as the common word; the summary fixes them. |
+| **Endpoint for other programs** | Optional OpenAI-compatible API on `http://127.0.0.1:8182/v1/audio/transcriptions`, so Open WebUI, scripts or other apps can use the same Whisper (local connections only). |
+| **Light on memory** | The local model (~2 GB) is freed after 15 idle minutes and loads again in seconds when needed. |
 | **Past transcripts** | *File → Open transcript* (also opens the `.txt` files from the old `transcribir_sistema.py`). |
 
 ## Hardware placement
 
 | Workload | Device |
 |---|---|
-| Whisper (OpenVINO INT8) | NPU → iGPU → CPU (automatic, or chosen in Preferences) |
+| Whisper (OpenVINO INT8) | AUTO: the NPU; the integrated GPU while the vocabulary has words; else CPU. A discrete NVIDIA GPU is not used by default (through OpenVINO it was slower than real time). The window shows the device in use. |
 | Silero VAD | CPU, ONNX Runtime with 1 thread (~0.1 ms per 32 ms block) |
 | ECAPA voice embeddings (optional) | CPU with limited threads, in parallel with the NPU |
 | LLM | the chosen backend (llama.cpp/Ollama on a dGPU, cloud…) |
+
+Measured on a Core Ultra 7 255H on AC power (13 Spanish phrases, large-v3-turbo INT8):
+
+| Whisper on | Speed (× real time) | Extra energy per minute of audio | Memory | Vocabulary |
+|---|---|---|---|---|
+| NPU | 0.32 | ~120–200 J | 1.6 GB | not used |
+| integrated GPU | 0.06 | ~65 J | 0.7–0.9 GB | used (27/31 terms) |
+| CPU | 0.52 | ~530 J | 2.1 GB | used |
+
+In a real meeting Whisper only works in bursts, so on either device it adds about 1–3 W to the laptop.
 
 Instead of Whisper in the app, the engine can be a **server or API** with an OpenAI-compatible
 `/v1/audio/transcriptions` endpoint: a Whisper server on this machine shared with other apps
@@ -68,7 +85,7 @@ buttons detect backends or list models again.
 Download the `.deb` from [Releases](https://github.com/lordlouis/local-transcriptor/releases) and run:
 
 ```bash
-sudo apt install ./local-transcriptor_0.2.0_amd64.deb
+sudo apt install ./local-transcriptor_0.3.0_amd64.deb
 ```
 
 The package is small (~15 MB): it carries the app, [uv](https://docs.astral.sh/uv/) and a list of pinned
@@ -85,8 +102,8 @@ The first time you open Local Transcriptor, a wizard:
 3. shows the detected LLMs so you can pick one,
 4. offers to create the global shortcuts and autostart for your user.
 
-Speaker identification is optional and installs CPU torch and torchaudio (~1.2 GB). It only does
-that: it does not download Whisper. Pass `--ecapa-path` to reuse an ECAPA model you already have.
+Speaker identification is on by default, but its packages (CPU torch and torchaudio, ~1.2 GB) are not
+in the installer: the first meeting offers to install them. It only installs that: it does not download Whisper. Pass `--ecapa-path` to reuse an ECAPA model you already have.
 
 ```bash
 local-transcriptor setup --diarization [--ecapa-path ~/models/ecapa-voxceleb]
@@ -180,9 +197,13 @@ Everything is editable in *Settings → Preferences* and stored in
 |---|---|
 | Interface language | system language (English or Spanish) |
 | Whisper model / custom path / models folder | `whisper-large-v3-turbo-int8-ov` in `~/.local/share/local-transcriptor/models` |
-| Device | AUTO (NPU → GPU → CPU) |
+| Device | AUTO (NPU; integrated GPU while the vocabulary has words; CPU) |
 | Engine | Local (Whisper in the app) or server/API: provider, URL, API key, model, local fallback |
 | Speech language | `es` (or auto-detect) |
+| Free the model's memory when idle | after 15 minutes (`stt.unload_after_min`, 0 = never) |
+| Vocabulary | `vocabulary`: one term per line |
+| Endpoint for other programs | off; port 8182 (`api_server`, `api_port`) |
+| Check for new versions | once a day (`check_updates`) |
 | Microphone, speech threshold, silences, max segment | default source, 0.5, 0.8 s / 0.6 s, 25 s |
 | Speaker labels | "You" / "System" (or "Tú" / "Sistema" for Spanish speech) |
 | Dictation output and keyboard | type; layout detected from GNOME |
@@ -190,6 +211,8 @@ Everything is editable in *Settings → Preferences* and stored in
 | Ollama URL, local server scan, custom CLI command, temperature | *LLM* tab |
 | Extra OpenAI-compatible providers | `llm.extra_providers` in the JSON (`name`, `base_url`, `models`, `api_key_env`, `request_params`) |
 | Per-model request fields (e.g. `"reasoning_effort": "low"` for reasoning models) | taken from Goose custom providers' `request_params`, or `request_params` in `llm.extra_providers` (`"*"` = every model) |
+| Speaker identification in system audio | on (`diarization.enabled`); its packages install on first use |
+| Automatic summary when a meeting ends | on (`llm.auto_summary`) |
 | Echo filter: drop mic phrases that are only the speakers' sound | `audio.echo_filter` (`true`) |
 | Prompts | built-in minutes: `~/.config/local-transcriptor/prompts/summary.<lang>.md`; your own: `prompts/custom.json` |
 | Shortcuts and autostart | *System* tab |
@@ -212,6 +235,15 @@ Environment variables:
 make install-dev     # editable install with pytest
 make test
 make deb             # dist/local-transcriptor_<version>_amd64.deb
+```
+
+End-to-end tests feed synthetic voices into the app as microphone and system audio and run the real
+Whisper on this machine (dictation, meetings with echo, five file formats, the endpoint, idle unload).
+They are skipped unless enabled:
+
+```bash
+COQUI_TOS_AGREED=1 python tests/e2e/make_voices.py   # once: Coqui XTTS voices, ~5 minutes
+LT_E2E=1 python -m pytest tests/e2e -v                # LT_E2E_MODEL=<folder> for another model
 ```
 
 When you push a `vX.Y.Z` tag to GitHub, `.github/workflows/release.yml` runs the tests,
