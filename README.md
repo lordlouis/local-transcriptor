@@ -99,7 +99,7 @@ buttons detect backends or list models again.
 Download the `.deb` from [Releases](https://github.com/lordlouis/local-transcriptor/releases) and run:
 
 ```bash
-sudo apt install ./local-transcriptor_0.3.0_amd64.deb
+sudo apt install ./local-transcriptor_0.4.0_amd64.deb
 ```
 
 The package is small (~15 MB): it carries the app, [uv](https://docs.astral.sh/uv/) and a list of pinned
