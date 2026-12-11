@@ -470,21 +470,15 @@ ES.update({
     'Transcribe the meeting or system audio': 'Transcribir la reunión o el audio del sistema',
     'no shortcut': 'sin atajo',
     # --- speech engine: server or API
-    'A Whisper server shared with other apps, or a cloud service.': 'Un servidor Whisper compartido con otras apps, o un servicio en la nube.',
     'API key': 'API key',
-    'Copied ✔': 'Copiado ✔',
-    'Copies a question to paste into any AI assistant: which cloud services offer this, their models, prices and limits.': 'Copia una pregunta para pegarla en cualquier asistente de IA: qué servicios en la nube lo ofrecen, sus modelos, precios y límites.',
-    'Copy prompt': 'Copiar prompt',
     'Could not connect to {url}': 'No se pudo conectar a {url}',
     'Custom': 'Personalizado',
-    'If the server fails, use local Whisper': 'Si el servidor falla, usar Whisper local',
     'Local STT server': 'Servidor STT local',
     'Local Whisper': 'Whisper local',
     'Local server (this machine)': 'Servidor local (este equipo)',
     'Local, in this app (recommended)': 'Local, en esta app (recomendado)',
     'Read from {env}: {state}': 'Se lee de {env}: {state}',
     'Sending one second of silence…': 'Enviando un segundo de silencio…',
-    'Server or API': 'Servidor o API',
     'Speech-to-text engine': 'Motor de voz a texto',
     'Test connection': 'Probar conexión',
     'The service answered {code}: {body}': 'El servicio respondió {code}: {body}',
@@ -492,14 +486,10 @@ ES.update({
     'Transcription runs on the service at {url}. A local model is optional: it is only used when that service fails.': 'La transcripción se hace en el servicio de {url}. Un modelo local es opcional: solo se usa si ese servicio falla.',
     'URL': 'URL',
     'Using a speech server': 'Usando un servidor de voz',
-    'Which service to use? Ask your assistant:': '¿Qué servicio usar? Pregúntale a tu asistente:',
     "Whisper runs on this machine's NPU, GPU or CPU. The audio never leaves it.": 'Whisper corre en la NPU, GPU o CPU de este equipo. El audio no sale de él.',
-    'With an API, the audio of your dictations and meetings is sent to that provider.': 'Con una API, el audio de tus dictados y reuniones se envía a ese proveedor.',
     'as the server decides': 'el que decida el servidor',
     'found': 'encontrada',
-    'not needed': 'no hace falta',
     'not set': 'no definida',
-    'the key, or the variable that holds it ({env})': 'la clave, o la variable que la contiene ({env})',
     '✔ It works · answered in {ms} ms': '✔ Funciona · respondió en {ms} ms',
     "Preparing Whisper for the {device}: about 2 minutes, only after installing or updating · {elapsed}":
         "Preparando Whisper para la {device}: unos 2 minutos, solo tras instalar o actualizar · {elapsed}",
@@ -672,8 +662,8 @@ ES.update({
         'Whisper corre en la GPU integrada porque el vocabulario tiene palabras: la NPU no puede usarlo. Con el vocabulario vacío corre en la NPU.',
     'With these words, Whisper runs on the {gpu} instead of the NPU. With an empty list it goes back to the NPU.':
         'Con estas palabras, Whisper corre en la {gpu} en lugar de la NPU. Con la lista vacía vuelve a la NPU.',
-    'Words that Whisper tends to write wrong: names of people and companies, acronyms, technical terms. Write one per line, spelled exactly as you want it in the transcript.\n\nHow it is used: together with each phrase of audio, {app} gives Whisper this list as text heard just before it. Whisper then prefers these spellings when it hears something that sounds alike, for example «PostgreSQL» instead of «post gres cual», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper and with servers or APIs that accept a prompt (OpenAI, Groq, faster-whisper). On a computer with an NPU, the device AUTO runs Whisper on the integrated GPU while this list has words (the NPU cannot take it; in tests the integrated GPU was also faster and used less energy), and on the NPU when it is empty.\n\nThe LLM also gets the list, so the summary writes the names correctly. Nothing in the transcript is replaced afterwards.':
-        'Palabras que Whisper suele escribir mal: nombres de personas y empresas, siglas, términos técnicos. Escribe una por línea, tal como la quieres en la transcripción.\n\nCómo se usa: junto con cada frase de audio, {app} le pasa a Whisper esta lista como si fuera texto dicho justo antes. Así Whisper prefiere estas formas de escribir cuando oye algo parecido, por ejemplo «PostgreSQL» en vez de «post gres cual», o «Kubernetes» en vez de «kaburn heats». También corrige pronunciaciones que nunca anotaste. Funciona en dictado, reuniones y archivos de audio/video, con Whisper local y con servidores o APIs que aceptan prompt (OpenAI, Groq, faster-whisper). En un equipo con NPU, el dispositivo AUTO corre Whisper en la GPU integrada mientras esta lista tenga palabras (la NPU no puede recibirla; en las pruebas la GPU integrada además fue más rápida y gastó menos energía), y en la NPU cuando está vacía.\n\nEl LLM también recibe la lista, para que el resumen escriba bien los nombres. Después no se reemplaza nada en la transcripción.',
+    'Words that Whisper tends to write wrong: names of people and companies, acronyms, technical terms. Write one per line, spelled exactly as you want it in the transcript.\n\nHow it is used: together with each phrase of audio, {app} gives Whisper this list as text heard just before it. Whisper then prefers these spellings when it hears something that sounds alike, for example «PostgreSQL» instead of «post gres cual», or «Kubernetes» instead of «kaburn heats». It also catches pronunciations you never wrote down. It works in dictation, meetings and audio/video files, with local Whisper and with every cloud service in the list (Groq, Gemini, Deepgram, OpenAI, Mistral) and with servers that accept a prompt (faster-whisper). On a computer with an NPU, the device AUTO runs Whisper on the integrated GPU while this list has words (the NPU cannot take it; in tests the integrated GPU was also faster and used less energy), and on the NPU when it is empty.\n\nThe LLM also gets the list, so the summary writes the names correctly. Nothing in the transcript is replaced afterwards.':
+        'Palabras que Whisper suele escribir mal: nombres de personas y empresas, siglas, términos técnicos. Escribe una por línea, tal como la quieres en la transcripción.\n\nCómo se usa: junto con cada frase de audio, {app} le pasa a Whisper esta lista como si fuera texto dicho justo antes. Así Whisper prefiere estas formas de escribir cuando oye algo parecido, por ejemplo «PostgreSQL» en vez de «post gres cual», o «Kubernetes» en vez de «kaburn heats». También corrige pronunciaciones que nunca anotaste. Funciona en dictado, reuniones y archivos de audio/video, con Whisper local y con todos los servicios en la nube de la lista (Groq, Gemini, Deepgram, OpenAI, Mistral) y con servidores que acepten un prompt (faster-whisper). En un equipo con NPU, el dispositivo AUTO corre Whisper en la GPU integrada mientras esta lista tenga palabras (la NPU no puede recibirla; en las pruebas la GPU integrada además fue más rápida y gastó menos energía), y en la NPU cuando está vacía.\n\nEl LLM también recibe la lista, para que el resumen escriba bien los nombres. Después no se reemplaza nada en la transcripción.',
     'You can start a dictation or a meeting now: the audio is recorded and transcribed as soon as the engine is ready.':
         'Ya puedes empezar un dictado o una reunión: el audio se graba y se transcribe en cuanto el motor esté listo.',
     'recording, text comes when ready':
@@ -754,4 +744,72 @@ ES.update({
         'Inicia en la bandeja sin mostrar la ventana.',
     'Only if typed text comes out with wrong characters (é, ñ, @): your keyboard layout, for example latam or es.':
         'Solo si el texto tecleado sale con caracteres equivocados (é, ñ, @): tu distribución de teclado, por ejemplo latam o es.',
+    'Groq · free plan':
+        'Groq · plan gratuito',
+    'Google Gemini · free plan':
+        'Google Gemini · plan gratuito',
+    'Free plan without a card: about 2,000 phrases and 8 hours of audio a day, 20 phrases a minute. Paid: about US$0.04 per hour of audio.':
+        'Plan gratuito sin tarjeta: unas 2,000 frases y 8 horas de audio al día, 20 frases por minuto. De pago: unos US$0.04 por hora de audio.',
+    'Yes: the same as local Whisper.':
+        'Sí: igual que Whisper local.',
+    'Your audio goes to Groq to be transcribed.':
+        'Tu audio se envía a Groq para transcribirlo.',
+    'Free plan without a card: gemini-transcribe-1 takes 300 phrases a day (about one hour of meeting) and 30 a minute. Paid: about US$0.14 per hour of audio.':
+        'Plan gratuito sin tarjeta: gemini-transcribe-1 acepta 300 frases al día (cerca de una hora de reunión) y 30 por minuto. De pago: unos US$0.14 por hora de audio.',
+    'Yes: as its custom vocabulary (up to 1,000 terms).':
+        'Sí: como su vocabulario personalizado (hasta 1,000 términos).',
+    'On the free plan Google uses your audio to improve its products, and people may review it. On the paid plan it does not.':
+        'En el plan gratuito Google usa tu audio para mejorar sus productos y puede revisarlo una persona. En el de pago no.',
+    'US$200 of credit when you sign up, without a card: several hundred hours. Then about US$0.26 per hour of audio.':
+        'US$200 de crédito al registrarte, sin tarjeta: varios cientos de horas. Después, unos US$0.26 por hora de audio.',
+    'Yes: as key terms (up to 100; they add about US$0.08 per hour).':
+        'Sí: como términos clave (hasta 100; suman unos US$0.08 por hora).',
+    'Your audio goes to Deepgram to be transcribed.':
+        'Tu audio se envía a Deepgram para transcribirlo.',
+    'Paid only (no free plan): about US$0.27–0.36 per hour of audio.':
+        'Solo de pago (sin plan gratuito): unos US$0.27–0.36 por hora de audio.',
+    'Yes: as its prompt.':
+        'Sí: como su prompt.',
+    'Your audio goes to OpenAI to be transcribed.':
+        'Tu audio se envía a OpenAI para transcribirlo.',
+    'Paid only: the free plan does not include the API. About US$0.18 per hour of audio.':
+        'Solo de pago: el plan gratuito no incluye la API. Unos US$0.18 por hora de audio.',
+    'Yes: as its context bias list.':
+        'Sí: como su lista de contexto (context bias).',
+    'Your audio goes to Mistral to be transcribed.':
+        'Tu audio se envía a Mistral para transcribirlo.',
+    'Free: a Whisper server you run, for example faster-whisper or whisper.cpp.':
+        'Gratis: un servidor Whisper que corres tú, por ejemplo faster-whisper o whisper.cpp.',
+    'Yes, if the server accepts a prompt.':
+        'Sí, si el servidor acepta un prompt.',
+    'The audio stays on this machine.':
+        'El audio no sale de esta computadora.',
+    'Any service with the OpenAI endpoint /v1/audio/transcriptions.':
+        'Cualquier servicio con el endpoint de OpenAI /v1/audio/transcriptions.',
+    'Yes, if the service accepts a prompt.':
+        'Sí, si el servicio acepta un prompt.',
+    'Cloud service or server':
+        'Servicio en la nube o servidor',
+    'For computers where local Whisper is slow: a cloud service transcribes the audio. Several have a free plan; you only paste a key.':
+        'Para computadoras donde Whisper local va lento: un servicio en la nube transcribe el audio. Varios tienen plan gratuito; solo pegas una clave.',
+    'If the service fails, use local Whisper':
+        'Si el servicio falla, usar Whisper local',
+    'Needs the local model downloaded. On a slow computer the phrases take longer, but none is lost.':
+        'Necesita el modelo local descargado. En una computadora lenta las frases tardan más, pero no se pierde ninguna.',
+    'paste your key here (or leave it empty if {env} is set)':
+        'pega aquí tu clave (o déjalo vacío si {env} está definida)',
+    'paste your key here, if the service asks for one':
+        'pega aquí tu clave, si el servicio la pide',
+    'Cost':
+        'Costo',
+    '✘ Paste the key first. {where}':
+        '✘ Primero pega la clave. {where}',
+    '(sign in, create the key and paste it below)':
+        '(inicia sesión, crea la clave y pégala abajo)',
+    'Get one at {site}.':
+        'Consíguela en {site}.',
+    'Get a key at {site} →':
+        'Obtener una clave en {site} →',
+    'The service answered something that is not JSON':
+        'El servicio respondió algo que no es JSON',
 })

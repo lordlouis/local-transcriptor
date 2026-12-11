@@ -47,6 +47,11 @@ def _terms_used(text: str) -> list[str]:
     return out
 
 
+def terms_for_stt(text: str) -> list[str]:
+    """The terms for services that take them as a list (Gemini, Deepgram, Mistral): all of them, no cut."""
+    return [t for t, _d in parse(text)]
+
+
 def whisper_prompt(text: str, lang: str | None = "en") -> str:
     """The terms in one sentence, cut at a whole term before the length Whisper can read."""
     terms = _terms_used(text)

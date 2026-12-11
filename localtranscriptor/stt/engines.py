@@ -211,8 +211,10 @@ class OpenVINOWhisper(STTEngine):
 
 class RemoteWhisper(STTEngine):
     def __init__(self, url: str, language: str = "es", api_key: str = "", model: str = "whisper",
-                 name: str = ""):
+                 name: str = "", vocab_field: str = "prompt", terms=list):
         self.url = url
+        self.vocab_field = vocab_field  # "prompt" (the Whisper sentence) or "context_bias" (Mistral: terms)
+        self.terms = terms
         self.language = language
         self.model = model or "whisper"
         self._prompt_ok = True
@@ -234,8 +236,12 @@ class RemoteWhisper(STTEngine):
     def transcribe(self, pcm: bytes, language: str | None = None, prompt: str = "") -> STTResult:
         t0 = time.time()
         lang = language or self.language
-        data = {"model": self.model, **({"language": lang} if lang else {})}
-        if prompt and self._prompt_ok:
+        data: dict = {"model": self.model, **({"language": lang} if lang else {})}
+        if self.vocab_field == "context_bias":
+            terms = self.terms()
+            if terms:
+                data["context_bias"] = terms[:100]  # a repeated form field, one term each
+        elif prompt and self._prompt_ok:
             data["prompt"] = prompt  # OpenAI API: vocabulary/style hint
         with self._lock:
             r = self.client.post(self.url, files={"file": ("audio.wav", to_wav_bytes(pcm), "audio/wav")}, data=data)
@@ -265,7 +271,10 @@ class RemoteError(RuntimeError):
 
 def _error_text(r: httpx.Response) -> str:
     try:
-        err = r.json().get("error") or r.json().get("detail") or r.json()
+        data = r.json()
+        if isinstance(data, list) and data:  # Google's interactions endpoint wraps the error in a list
+            data = data[0]
+        err = (data.get("error") or data.get("detail") or data) if isinstance(data, dict) else data
         if isinstance(err, dict):
             err = err.get("message") or err
         return str(err)[:300]
@@ -273,9 +282,25 @@ def _error_text(r: httpx.Response) -> str:
         return r.text.strip()[:300]
 
 
-def test_remote(url: str, api_key: str, model: str, language: str = "") -> float:
+def remote_engine(provider, url: str, api_key: str, model: str, language: str = "", name: str = "",
+                  terms=list) -> STTEngine:
+    """The engine for a provider of stt/remote.py: OpenAI-compatible, Gemini or Deepgram."""
+    if provider.kind == "gemini":
+        from .cloud import GeminiSTT
+
+        return GeminiSTT(url, api_key, model, language, name, terms)
+    if provider.kind == "deepgram":
+        from .cloud import DeepgramSTT
+
+        return DeepgramSTT(url, api_key, model, language, name, terms)
+    return RemoteWhisper(url, language, api_key, model, name, provider.vocab_field, terms)
+
+
+def test_remote(url: str, api_key: str, model: str, language: str = "", provider=None) -> float:
     """Send one second of silence; returns the seconds it took. Raises with a readable message."""
-    eng = RemoteWhisper(url, language, api_key, model)
+    from . import remote
+
+    eng = remote_engine(provider or remote.provider("custom"), url, api_key, model, language)
     try:
         t0 = time.time()
         eng.transcribe(np.zeros(16000, dtype=np.int16).tobytes())
@@ -297,7 +322,7 @@ class FallbackEngine(STTEngine):
 
     RETRY_AFTER = 60.0
 
-    def __init__(self, primary: RemoteWhisper, make_local):
+    def __init__(self, primary: STTEngine, make_local):
         self.primary = primary
         self._make_local = make_local
         self.local: STTEngine | None = None
@@ -389,8 +414,10 @@ def create_engine(app_cfg: AppConfig, on_status=None) -> STTEngine:
         p = remote.provider(cfg.remote_provider)
         name = _("Local STT server") if p.id == "local-server" else (
             p.label if p.id != "custom" else _("Remote STT service"))
-        eng = RemoteWhisper(cfg.remote_url, cfg.language, remote.resolve_key(cfg.remote_api_key),
-                            remote.model_for(cfg), name)
+        from ..vocabulary import terms_for_stt
+
+        eng = remote_engine(p, remote.url_for(cfg), remote.key_for(cfg), remote.model_for(cfg), cfg.language, name,
+                            lambda: terms_for_stt(app_cfg.vocabulary))
         if cfg.fallback_local and not whisper_ready(app_cfg) and on_status:
             on_status(_("Local Whisper is set as the backup, but its model is not downloaded: if the service fails, "
                         "phrases are lost. Download it in Preferences → Speech to text."))
