@@ -56,12 +56,26 @@ Measured on a Core Ultra 7 255H on AC power (13 Spanish phrases, large-v3-turbo 
 
 In a real meeting Whisper only works in bursts, so on either device it adds about 1–3 W to the laptop.
 
-Instead of Whisper in the app, the engine can be a **server or API** with an OpenAI-compatible
-`/v1/audio/transcriptions` endpoint: a Whisper server on this machine shared with other apps
-(e.g. `127.0.0.1:8181`, so the NPU loads the model once), or a cloud service (Groq, OpenAI,
-Mistral, or any URL). The API key can be the key itself or the name of the environment variable
-that holds it (`GROQ_API_KEY`…). *Test connection* sends one second of silence; if the server
-fails, the local Whisper takes over. With a cloud API, your audio is sent to that provider.
+### Cloud services (for slower computers)
+
+If local Whisper is slow on your computer, choose *Cloud service or server* in Preferences →
+Speech to text, pick a provider and paste its key. For each provider the app shows what it costs,
+how it uses your vocabulary, what happens to your audio, and a link to create the key.
+
+| Provider | Free | Vocabulary | Notes |
+|---|---|---|---|
+| **Groq** (`whisper-large-v3-turbo`) | free plan, no card: about 2,000 phrases and 8 h of audio a day | yes (as local Whisper) | the fastest; the default choice |
+| **Google Gemini** (`gemini-transcribe-1`) | free plan, no card: 300 phrases a day (about 1 h of meeting) | yes, up to 1,000 terms | on the free plan Google uses your audio to improve its products |
+| **Deepgram** (`nova-3`) | US$200 of credit, no card | yes, up to 100 key terms | |
+| **OpenAI** (`gpt-transcribe`) | paid only | yes (prompt) | |
+| **Mistral** (Voxtral) | paid only | yes (context bias) | |
+| Local server / Custom | — | if it accepts a prompt | any OpenAI-compatible `/v1/audio/transcriptions`, e.g. a Whisper server on this machine shared with other apps |
+
+Limits and prices as published in December 2026. The app sends one request per phrase, so a
+one-hour meeting is a few hundred requests. With an empty key field the provider's usual
+variable is used (`GROQ_API_KEY`, `GEMINI_API_KEY`, `DEEPGRAM_API_KEY`…). *Test connection*
+sends one second of silence; if the service fails, local Whisper takes over (when its model is
+downloaded). With a cloud service, your audio is sent to that provider.
 
 ## LLM backends
 
@@ -85,7 +99,7 @@ buttons detect backends or list models again.
 Download the `.deb` from [Releases](https://github.com/lordlouis/local-transcriptor/releases) and run:
 
 ```bash
-sudo apt install ./local-transcriptor_0.3.0_amd64.deb
+sudo apt install ./local-transcriptor_0.4.0_amd64.deb
 ```
 
 The package is small (~15 MB): it carries the app, [uv](https://docs.astral.sh/uv/) and a list of pinned

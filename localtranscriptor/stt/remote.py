@@ -21,19 +21,67 @@ class STTProvider:
     url: str
     models: tuple[str, ...]
     key_env: str = ""  # usual environment variable for its key ("" = no key needed)
+    kind: str = "openai"  # openai (multipart /v1/audio/transcriptions) | gemini | deepgram
+    key_url: str = ""  # where to create a key
+    cost: str = ""  # free tier or price, in a few words
+    vocab: str = ""  # how the vocabulary reaches it
+    privacy: str = ""
+    vocab_field: str = "prompt"  # openai kind: the form field for the vocabulary ("" = none)
+
+    @property
+    def fixed_url(self) -> bool:
+        return self.id not in ("custom", "local-server")
 
 
 def providers() -> list[STTProvider]:
-    # Built on each call so the labels follow the interface language.
+    # Built on each call so the texts follow the interface language. Limits and prices as published
+    # by each provider in December 2026: they change, so the texts say where to check them.
     return [
-        STTProvider("local-server", _("Local server (this machine)"), LOCAL_SERVER_URL, ()),
-        STTProvider("groq", "Groq", "https://api.groq.com/openai/v1/audio/transcriptions",
-                    ("whisper-large-v3-turbo", "whisper-large-v3"), "GROQ_API_KEY"),
-        STTProvider("openai", "OpenAI", "https://api.openai.com/v1/audio/transcriptions",
-                    ("gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"), "OPENAI_API_KEY"),
-        STTProvider("mistral", "Mistral (Voxtral)", "https://api.mistral.ai/v1/audio/transcriptions",
-                    ("voxtral-mini-latest",), "MISTRAL_API_KEY"),
-        STTProvider("custom", _("Custom"), "", ()),
+        STTProvider(
+            "groq", _("Groq · free plan"), "https://api.groq.com/openai/v1/audio/transcriptions",
+            ("whisper-large-v3-turbo", "whisper-large-v3"), "GROQ_API_KEY",
+            key_url="https://console.groq.com/keys",
+            cost=_("Free plan without a card: about 2,000 phrases and 8 hours of audio a day, 20 phrases a "
+                   "minute. Paid: about US$0.04 per hour of audio."),
+            vocab=_("Yes: the same as local Whisper."),
+            privacy=_("Your audio goes to Groq to be transcribed.")),
+        STTProvider(
+            "gemini", _("Google Gemini · free plan"), "https://generativelanguage.googleapis.com/v1beta",
+            ("gemini-transcribe-1", "gemini-2.5-flash-lite"), "GEMINI_API_KEY", kind="gemini",
+            key_url="https://aistudio.google.com/apikey",
+            cost=_("Free plan without a card: gemini-transcribe-1 takes 300 phrases a day (about one hour of "
+                   "meeting) and 30 a minute. Paid: about US$0.14 per hour of audio."),
+            vocab=_("Yes: as its custom vocabulary (up to 1,000 terms)."),
+            privacy=_("On the free plan Google uses your audio to improve its products, and people may review "
+                      "it. On the paid plan it does not.")),
+        STTProvider(
+            "deepgram", "Deepgram", "https://api.deepgram.com/v1/listen", ("nova-3",), "DEEPGRAM_API_KEY",
+            kind="deepgram", key_url="https://console.deepgram.com/",
+            cost=_("US$200 of credit when you sign up, without a card: several hundred hours. Then about "
+                   "US$0.26 per hour of audio."),
+            vocab=_("Yes: as key terms (up to 100; they add about US$0.08 per hour)."),
+            privacy=_("Your audio goes to Deepgram to be transcribed.")),
+        STTProvider(
+            "openai", "OpenAI", "https://api.openai.com/v1/audio/transcriptions",
+            ("gpt-transcribe", "gpt-4o-transcribe", "whisper-1"), "OPENAI_API_KEY",
+            key_url="https://platform.openai.com/api-keys",
+            cost=_("Paid only (no free plan): about US$0.27–0.36 per hour of audio."),
+            vocab=_("Yes: as its prompt."),
+            privacy=_("Your audio goes to OpenAI to be transcribed.")),
+        STTProvider(
+            "mistral", "Mistral (Voxtral)", "https://api.mistral.ai/v1/audio/transcriptions",
+            ("voxtral-mini-transcribe-3", "voxtral-small-transcribe-3", "voxtral-mini-latest"), "MISTRAL_API_KEY",
+            key_url="https://console.mistral.ai/api-keys",
+            cost=_("Paid only: the free plan does not include the API. About US$0.18 per hour of audio."),
+            vocab=_("Yes: as its context bias list."),
+            privacy=_("Your audio goes to Mistral to be transcribed."), vocab_field="context_bias"),
+        STTProvider("local-server", _("Local server (this machine)"), LOCAL_SERVER_URL, (),
+                    cost=_("Free: a Whisper server you run, for example faster-whisper or whisper.cpp."),
+                    vocab=_("Yes, if the server accepts a prompt."),
+                    privacy=_("The audio stays on this machine.")),
+        STTProvider("custom", _("Custom"), "", (),
+                    cost=_("Any service with the OpenAI endpoint /v1/audio/transcriptions."),
+                    vocab=_("Yes, if the service accepts a prompt.")),
     ]
 
 
@@ -64,6 +112,16 @@ def is_env_name(value: str) -> bool:
     return bool(_ENV_NAME.match(value.strip()))
 
 
+def key_for(stt_cfg) -> str:
+    """The key in Preferences, or else the provider's usual environment variable."""
+    return resolve_key(stt_cfg.remote_api_key) or resolve_key(provider(stt_cfg.remote_provider).key_env)
+
+
+def url_for(stt_cfg) -> str:
+    p = provider(stt_cfg.remote_provider)
+    return p.url if p.fixed_url else stt_cfg.remote_url
+
+
 def model_for(stt_cfg) -> str:
     return stt_cfg.remote_model or next(iter(provider(stt_cfg.remote_provider).models), "") or "whisper"
 
@@ -81,25 +139,3 @@ def migrate_auto(stt_cfg) -> bool:
         return True
     return False
 
-
-# Pasted into any assistant to pick a cloud provider.
-HELP_PROMPT = {
-    "es": (
-        "Necesito un servicio de voz a texto (speech-to-text) en la nube compatible con el endpoint de OpenAI "
-        "`POST /v1/audio/transcriptions` (multipart con `file` y `model`, autenticación `Authorization: Bearer`). "
-        "Lo usaré para dictado y transcripción de reuniones en español e inglés, en fragmentos cortos de 2 a 30 "
-        "segundos. Dame una tabla con los proveedores actuales que lo ofrezcan, con: URL exacta del endpoint, "
-        "nombres de modelo vigentes, precio por minuto u hora, cuota gratuita y sus límites (peticiones por minuto "
-        "y por día), y qué hacen con el audio (si lo guardan o lo usan para entrenar). Indica cuáles modelos han "
-        "sido anunciados para retiro. Recomiéndame uno para uso personal de bajo costo y uno para máxima privacidad."
-    ),
-    "en": (
-        "I need a cloud speech-to-text service compatible with OpenAI's `POST /v1/audio/transcriptions` endpoint "
-        "(multipart with `file` and `model`, `Authorization: Bearer` authentication). I will use it for dictation "
-        "and meeting transcription in English and Spanish, in short chunks of 2 to 30 seconds. Give me a table of "
-        "the current providers that offer it, with: exact endpoint URL, current model names, price per minute or "
-        "hour, free tier and its limits (requests per minute and per day), and what they do with the audio "
-        "(whether they keep it or train on it). Point out which models have been announced for retirement. "
-        "Recommend one for low-cost personal use and one for maximum privacy."
-    ),
-}

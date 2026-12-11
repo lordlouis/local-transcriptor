@@ -27,7 +27,7 @@ class STTConfig:
     model_path: str = ""
     device: str = "AUTO"  # AUTO (NPU>GPU>CPU) | NPU | GPU | CPU
     # Server or API: preset id from stt/remote.py PROVIDERS, endpoint, model and API key.
-    remote_provider: str = "local-server"
+    remote_provider: str = "groq"  # the first one offered: a free plan and the fastest
     remote_url: str = "http://127.0.0.1:8181/v1/audio/transcriptions"
     remote_model: str = ""  # "" = the preset's first model
     # The key itself, or the name of an environment variable (or Goose secret) holding it.

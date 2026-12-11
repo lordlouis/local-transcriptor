@@ -145,3 +145,55 @@ def test_every_preference_explains_itself(app, monkeypatch):
     assert len(d.findChildren(QLabel, "hint")) >= 25
     for w in (d.device, d.language, d.vad, d.silence, d.threads, d.output, d.temperature, d.autostart):
         assert w.toolTip()
+
+
+def test_reopening_the_window_keeps_the_live_transcript(app, window):
+    from localtranscriptor import controller as C
+    from localtranscriptor.transcript import Segment, Transcript
+
+    win, ctl, tr = window
+    live = Transcript(ctl.cfg.output_path, "meeting", "en")
+    ctl.transcript = live
+    win._on_mode(C.MEETING)  # a meeting starts: the view starts empty
+    for i in range(3):
+        s = Segment(f"11:00:0{i}", "system", "Participant 1", f"phrase number {i}")
+        live.add(s)
+        win._on_segment(s)
+    win.close()  # closing hides the window to the tray; the meeting keeps recording
+    pump(app)
+    win.show()  # opened again from the tray
+    pump(app)
+    text = win.view.toPlainText()
+    assert all(f"phrase number {i}" in text for i in range(3))
+    s = Segment("11:00:09", "system", "Participant 1", "said while it was hidden")
+    win._on_segment(s)
+    assert "phrase number 0" in win.view.toPlainText() and "said while it was hidden" in win.view.toPlainText()
+
+
+def test_stopping_from_the_tray_with_the_window_hidden_writes_the_minutes(app, window, monkeypatch):
+    from localtranscriptor import controller as C
+    from localtranscriptor.llm.clients import LLMClient
+    from localtranscriptor.transcript import Segment, Transcript
+
+    win, ctl, tr = window
+
+    class FakeLLM(LLMClient):
+        label = "fake"
+
+        def stream(self, prompt):
+            yield "===RENAMES===\n===END_RENAMES===\n## Minutes\n- Agreed on the plan."
+
+    monkeypatch.setattr(C, "create_client", lambda cfg: FakeLLM())
+    assert ctl.cfg.llm.auto_summary  # on by default
+    live = Transcript(ctl.cfg.output_path, "meeting", "en")
+    live.add(Segment("12:00:01", "system", "Participant 1", "Let's agree on the plan."))
+    ctl.transcript = live
+    ctl._stt_loaded.set()  # the speech engine already loaded (none is needed here)
+    ctl._set_mode(C.MEETING)
+    win.close()  # only the tray icon is left
+    done = []
+    ctl.summary_done.connect(lambda m, p: done.append(p))
+    ctl.stop_meeting()  # what the tray's «Stop meeting» calls through toggle_meeting
+    pump(app, lambda: done, 10)
+    assert not win.isVisible()
+    assert "Agreed on the plan." in live.path.read_text(encoding="utf-8")

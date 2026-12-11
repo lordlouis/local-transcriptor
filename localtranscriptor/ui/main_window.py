@@ -443,7 +443,9 @@ class MainWindow(QMainWindow):
         super().showEvent(event)
 
     def _on_mode(self, mode: str) -> None:
-        self._mode = mode
+        # Also called again with the same mode to refresh the buttons (e.g. when the window is shown
+        # from the tray); only a real change starts a new transcript view.
+        changed, self._mode = mode != self._mode, mode
         self.setWindowIcon(state_icon(mode))
         self.btn_dict.setText(self._button_text("■", _("Stop dictation"), "dictate") if mode == DICTATION
                               else self._button_text("🎙", _("Dictate"), "dictate"))
@@ -457,7 +459,9 @@ class MainWindow(QMainWindow):
         self.btn_dict.setStyleSheet("font-weight:600; padding:0 16px;" + (red if mode == DICTATION else ""))
         self.btn_meet.setStyleSheet("font-weight:600; padding:0 16px;" + (red if mode in (MEETING, FILE) else ""))
         self.file_bar.setVisible(mode == FILE)
-        if mode in (MEETING, FILE) and self.ctl.transcript:
+        if not changed:
+            pass
+        elif mode in (MEETING, FILE) and self.ctl.transcript:
             if self.btn_edit.isChecked():
                 self.btn_edit.setChecked(False)  # save edits of the previous transcript
             self.view.clear()
