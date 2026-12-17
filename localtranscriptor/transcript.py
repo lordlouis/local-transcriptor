@@ -9,6 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .private import open_private, private_dir
+
 # Text written *into* transcript files follows the speech language, not the UI language.
 CONTENT = {
     "en": {"you": "You", "system": "System", "participant": "Participant", "transcript": "Transcript",
@@ -59,7 +61,7 @@ class SessionLog:
         with self._lock:
             try:
                 if self._fh is None:
-                    self._fh = open(self.path, "a", encoding="utf-8")
+                    self._fh = open_private(self.path, "a")
                 self._fh.write(f"{dt.datetime.now():%H:%M:%S.%f}"[:12] + "  " + line.rstrip() + "\n")
                 self._fh.flush()
             except OSError:
@@ -80,8 +82,8 @@ class Transcript:
         self.segments: list[Segment] = []
         self.summary: str = ""
         self.aliases: dict[str, str] = {}  # speaker renamed by the user: applies to later segments too
-        out = Path(out_dir).expanduser()
-        out.mkdir(parents=True, exist_ok=True)
+        # A folder the user picked keeps its permissions; one created here is 0700. Files are 0600.
+        out = private_dir(out_dir, tighten=False)
         # A transcribed file: "<file name>_transcripcion_<date>.md"; otherwise "reunion_<date>.md".
         stem = f"{Path(source).stem[:80]}_" if source else ""
         self.path = out / f"{stem}{content_text(lang, kind)}_{self.started:%Y-%m-%d_%H-%M-%S}.md"
@@ -120,7 +122,7 @@ class Transcript:
         self.segments.append(seg)
         if self._fh is None:
             new = not self.path.exists() or self.path.stat().st_size == 0
-            self._fh = open(self.path, "a", encoding="utf-8")
+            self._fh = open_private(self.path, "a")
             if new:  # after a rewrite() the header is already there
                 self._fh.write(self._header())
         self._fh.write(seg.line() + "  \n")
@@ -172,7 +174,7 @@ class Transcript:
     def rewrite(self) -> Path:
         """Rewrite the whole file (after merging speakers or adding the summary)."""
         self.close()
-        with open(self.path, "w", encoding="utf-8") as f:
+        with open_private(self.path, "w") as f:
             f.write(self._header())
             for s in self.segments:
                 f.write(s.line() + "  \n")

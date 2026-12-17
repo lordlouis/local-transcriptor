@@ -24,7 +24,7 @@ from .config import AppConfig
 from .i18n import tr as _
 from .llm.backends import create_client
 from .llm.clients import LLMClient, LLMError
-from .llm.prompts import load_prompt, parse_summary
+from .llm.prompts import fill_prompt, load_prompt, parse_summary
 from .output import deliver
 from .stt.engines import ModelMissing, STTEngine, clean_text, collapse_repeats, create_engine, is_looping
 from . import __version__
@@ -174,7 +174,8 @@ class Controller(QObject):
         from .server import TranscriptionServer, points_at
 
         want = self.cfg.api_server and self.cfg.api_port
-        if self.api is not None and (not want or self.api.port != self.cfg.api_port):
+        if self.api is not None and (not want or self.api.port != self.cfg.api_port
+                                     or self.api.token != self.cfg.api_token.strip()):
             self.api.close()
             self.api = None
         if not want or self.api is not None:
@@ -184,7 +185,7 @@ class Controller(QObject):
                                          "to that same address, and it would call itself."))
             return
         try:
-            self.api = TranscriptionServer(self.cfg.api_port, self._api_transcribe)
+            self.api = TranscriptionServer(self.cfg.api_port, self._api_transcribe, self.cfg.api_token)
             self.status.emit(_("Endpoint for other programs: {url}", url=self.api.url))
         except OSError as exc:
             self.notify.emit(APP_NAME, _("Port {port} is in use; the endpoint for other programs was not started "
@@ -837,8 +838,8 @@ class Controller(QObject):
             self.summary_started.emit(label)
             self._llm.on_thinking = lambda s: self.status.emit(
                 _("{model} is reasoning… {seconds} s", model=label, seconds=int(s)))
-            prompt = load_prompt(self.cfg.llm.prompt, tr.lang, self.cfg.vocabulary,
-                                 self.summary_notes).format(transcript=tr.text())
+            prompt = fill_prompt(load_prompt(self.cfg.llm.prompt, tr.lang, self.cfg.vocabulary,
+                                             self.summary_notes), tr.text())
             t0 = time.monotonic()
             out = self._llm.complete(prompt, self.summary_chunk.emit)
             tr.log.write(f"summary: {label} · {time.monotonic() - t0:.0f} s · {len(prompt)} characters in, "

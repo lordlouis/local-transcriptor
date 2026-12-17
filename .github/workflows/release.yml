@@ -20,15 +20,21 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
+# Read-only by default: only the publish job, which runs on tags and builds nothing, may
+# write (create the release). Tests and builds never hold a token that can push.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'linux' }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -65,19 +71,13 @@ jobs:
         with:
           name: local-transcriptor-deb
           path: dist/*.deb
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*.deb
-          generate_release_notes: true
 
   # Windows and macOS installers. Each one is built and then checked on the runner:
   # unit tests, a silent install (which downloads Python and the pinned dependencies),
   # the installed app's selftest (Qt, VAD, shortcuts and a real Whisper transcription
   # of speech synthesized by the OS), a GUI launch and the uninstall.
   installers:
-    needs: build  # the Linux job creates the release; this one only adds files to it
+    needs: build
     # Also runs when "Run workflow" skipped the Linux job.
     if: ${{ always() && (needs.build.result == 'success' || needs.build.result == 'skipped') && inputs.only != 'linux' }}
     strategy:
@@ -86,11 +86,15 @@ jobs:
         # macos-latest: Apple Silicon
         os: ${{ fromJSON(inputs.only == 'windows' && '["windows-latest"]' || inputs.only == 'macos' && '["macos-latest"]' || '["windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -170,10 +174,23 @@ jobs:
           path: |
             dist/*-setup.exe
             dist/*.pkg
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+
+  # The release, with the three installers, once every build and its checks passed.
+  publish:
+    needs: [build, installers]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
         with:
           files: |
+            dist/*.deb
             dist/*-setup.exe
             dist/*.pkg
+          generate_release_notes: true

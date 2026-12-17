@@ -8,7 +8,8 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBo
 
 from ..i18n import tr as _
 from ..llm import prompts as P
-from ..llm.backends import AUTO_ORDER, backend_label, detect as detect_llm, get_backend, resolve_backend
+from ..llm.backends import AUTO_ORDER, agent_warning, backend_label, detect as detect_llm, get_backend, \
+    resolve_backend
 
 
 class LLMPanel(QGroupBox):
@@ -53,6 +54,11 @@ class LLMPanel(QGroupBox):
         form.addRow(_("Model"), mrow)
         form.addRow(_("Prompt"), self.cb_prompt)
         form.addRow(self.lbl_info)
+        self.lbl_agent = QLabel()  # agent with file access: shown only for those backends
+        self.lbl_agent.setStyleSheet("color:#b26a00;")
+        self.lbl_agent.setWordWrap(True)
+        self.lbl_agent.hide()
+        form.addRow(self.lbl_agent)
         form.addRow(self.chk_auto)
 
         self._detected.connect(self._on_detected)
@@ -121,6 +127,7 @@ class LLMPanel(QGroupBox):
             self.cfg.llm.backend = self.cb_backend.currentData() or "auto"
             self.cfg.llm.provider, self.cfg.llm.model = "", ""
             self.cfg.save()
+        self._update_agent_warning()
         if not bid:
             self.cb_provider.clear()
             return
@@ -142,11 +149,18 @@ class LLMPanel(QGroupBox):
             idx = self.cb_provider.count() - 1
         self.cb_provider.setCurrentIndex(max(0, idx))
         self._loading = False
+        self._update_agent_warning()
         self._load_models()
+
+    def _update_agent_warning(self) -> None:
+        text = agent_warning(self.effective_backend(), self.cb_provider.currentData() or "")
+        self.lbl_agent.setText(("⚠ " + text) if text else "")
+        self.lbl_agent.setVisible(bool(text))
 
     def _on_provider(self) -> None:
         if self._loading:
             return
+        self._update_agent_warning()
         self.cfg.llm.provider = self.cb_provider.currentData() or ""
         self.cfg.llm.model = ""
         self.cfg.save()

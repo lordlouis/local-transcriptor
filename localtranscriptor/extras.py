@@ -25,7 +25,13 @@ from .config import DATA_DIR
 
 TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
 # torch and torchaudio from the CPU index: from PyPI, Linux gets the CUDA build (~2.5 GB).
-DIARIZATION = ["torch", "torchaudio", "speechbrain>=1.0", "scipy"]
+# Exact versions (the set the app was tested with). With uv, only torch and torchaudio may
+# come from the PyTorch index ("explicit" index in a generated pyproject.toml) and the rest
+# only from PyPI: no "unsafe-best-match" picking the highest version across both, so an
+# upload to either index under a name the other one serves cannot slip in (dependency
+# confusion), and the PyTorch mirror's old copies of requests/urllib3 are not used.
+TORCH_FROM_INDEX = ("torch", "torchaudio")
+DIARIZATION = ["torch==2.15.0", "torchaudio==2.11.1", "speechbrain==1.1.2", "scipy==1.18.1"]
 DIARIZATION_MB = 700
 
 
@@ -54,11 +60,29 @@ def _uv() -> str | None:
     return shutil.which("uv")
 
 
+def requirements_project(packages: list[str]) -> str:
+    """pyproject.toml for ``uv pip install -r``: ``packages``, with torch/torchaudio pinned to the CPU index."""
+    deps = ", ".join(f'"{p}"' for p in packages)
+    sources = "\n".join(f'{name} = {{ index = "pytorch-cpu" }}' for name in TORCH_FROM_INDEX)
+    return ('[project]\nname = "local-transcriptor-extras"\nversion = "0"\nrequires-python = ">=3.11"\n'
+            f"dependencies = [{deps}]\n\n"
+            f'[[tool.uv.index]]\nname = "pytorch-cpu"\nurl = "{TORCH_CPU_INDEX}"\nexplicit = true\n\n'
+            f"[tool.uv.sources]\n{sources}\n")
+
+
+def _requirements_dir(target: Path) -> Path:
+    return target.with_name(target.name + ".req")
+
+
 def install_command(target: Path, packages: list[str]) -> list[str]:
     uv = _uv()
     if uv:
+        req = _requirements_dir(target)
+        req.mkdir(parents=True, exist_ok=True)
+        (req / "pyproject.toml").write_text(requirements_project(packages), encoding="utf-8")
         return [uv, "pip", "install", "--python", sys.executable, "--target", str(target),
-                "--extra-index-url", TORCH_CPU_INDEX, "--index-strategy", "unsafe-best-match", *packages]
+                "-r", str(req / "pyproject.toml")]
+    # pip has no per-package index: the exact versions above are what keeps it to the tested set.
     return [sys.executable, "-m", "pip", "install", "--target", str(target),
             "--extra-index-url", TORCH_CPU_INDEX, *packages]
 
@@ -97,7 +121,10 @@ def install_diarization(ecapa_dir: Path, log: Callable[[str], None] = print,
         tmp.parent.mkdir(parents=True, exist_ok=True)
         env = {**os.environ, "UV_NO_CONFIG": "1"}
         log(_("Downloading torch and speechbrain (~{mb} MB)…", mb=DIARIZATION_MB))
-        rc = _run(install_command(tmp, DIARIZATION), log, env, cancelled)
+        try:
+            rc = _run(install_command(tmp, DIARIZATION), log, env, cancelled)
+        finally:
+            shutil.rmtree(_requirements_dir(tmp), ignore_errors=True)
         if cancelled():
             shutil.rmtree(tmp, ignore_errors=True)
             raise InstallError(_("Cancelled"))

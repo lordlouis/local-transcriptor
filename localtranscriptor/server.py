@@ -7,9 +7,15 @@ Listens on 127.0.0.1 only. Routes:
 * ``GET /v1/models``, ``GET /health`` (and ``/docs``, which some clients probe)
 
 Requests share the engine with dictation and meetings (one at a time on the NPU).
+
+Optional key: with ``token`` set, every route but ``/health`` needs ``Authorization: Bearer
+<token>`` (what OpenAI clients send as their API key), so other users or sandboxed programs
+on the same computer cannot use it. At most ``max_concurrent`` uploads are read and decoded
+at once; more get 429 instead of each holding up to MAX_BODY in memory.
 """
 from __future__ import annotations
 
+import hmac
 import json
 import threading
 import time
@@ -22,6 +28,7 @@ from . import __version__
 
 MAX_BODY = 500 * 1024 * 1024  # 500 MB: an hour of video is usually less
 MODEL_ID = "whisper-1"
+MAX_CONCURRENT = 2  # uploads read/decoded at once (transcription itself is one at a time anyway)
 _LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 
 
@@ -53,6 +60,8 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = f"local-transcriptor/{__version__}"
     protocol_version = "HTTP/1.1"
     transcribe = None  # set per server: (pcm bytes, language, prompt) -> STTResult
+    token = ""  # set per server: required as "Authorization: Bearer <token>" when not empty
+    slots: threading.BoundedSemaphore | None = None  # set per server: concurrent uploads
 
     def log_message(self, fmt, *args):  # quieter than the default (one line per request to stderr)
         pass
@@ -90,6 +99,12 @@ class _Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin"):
             self._error(403, "requests from web pages are not accepted")
             return False
+        if self.token and urlparse(self.path).path.rstrip("/") != "/health":
+            auth = self.headers.get("Authorization") or ""
+            given = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+            if not hmac.compare_digest(given.encode(), self.token.encode()):
+                self._error(401, "a valid API key is required (Authorization: Bearer …)")
+                return False
         return True
 
     def do_GET(self):  # noqa: N802 - http.server API
@@ -113,6 +128,26 @@ class _Handler(BaseHTTPRequestHandler):
         if size <= 0 or size > MAX_BODY:
             self._error(413 if size else 411, "the file is too large" if size else "Content-Length is required")
             return
+        slots = type(self).slots
+        if slots is not None and not slots.acquire(blocking=False):
+            self.close_connection = True
+            self.send_response(429)
+            self.send_header("Retry-After", "5")
+            body = json.dumps({"error": {"message": "too many requests at once; retry shortly",
+                                         "type": "rate_limit_error"}}).encode()
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        try:
+            self._transcribe_upload(size)
+        finally:
+            if slots is not None:
+                slots.release()
+
+    def _transcribe_upload(self, size: int) -> None:
         body = self.rfile.read(size)
         self._body_read = True
         fields, upload = parse_multipart(self.headers.get("Content-Type", ""), body)
@@ -147,11 +182,13 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class TranscriptionServer:
-    def __init__(self, port: int, transcribe):
-        handler = type("Handler", (_Handler,), {"transcribe": staticmethod(transcribe)})
+    def __init__(self, port: int, transcribe, token: str = "", max_concurrent: int = MAX_CONCURRENT):
+        handler = type("Handler", (_Handler,), {"transcribe": staticmethod(transcribe), "token": token.strip(),
+                                                "slots": threading.BoundedSemaphore(max(1, max_concurrent))})
         self.httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)  # OSError if the port is taken
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
+        self.token = token.strip()
         self.url = f"http://127.0.0.1:{self.port}/v1"
         self._thread = threading.Thread(target=self.httpd.serve_forever, name="api", daemon=True)
         self._thread.start()

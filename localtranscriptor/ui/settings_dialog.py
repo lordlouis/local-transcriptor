@@ -321,6 +321,11 @@ class SettingsDialog(QDialog):
         self.api_port = QSpinBox()
         self.api_port.setRange(1024, 65535)
         self.api_port.setValue(cfg.api_port)
+        self.api_token = QLineEdit(cfg.api_token)
+        self.api_token.setEchoMode(QLineEdit.Password)
+        self.api_token.setPlaceholderText(_("optional"))
+        self.api_token.setToolTip(_("If set, programs must send it as their API key (Authorization: Bearer …). "
+                                    "Keeps out other users and sandboxed apps on this computer."))
         api_info = QLabel()
         api_info.setWordWrap(True)
         api_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -337,6 +342,7 @@ class SettingsDialog(QDialog):
         f.addRow(self.chk_updates)
         f.addRow(self.api_on)
         f.addRow(_("Port"), self.api_port)
+        f.addRow(_("API key"), self.api_token)
         f.addRow(api_info)
         _hint(f, self.ui_lang, _("Language of windows and menus. Summaries follow the language spoken in the "
                                  "meeting."))
@@ -550,6 +556,7 @@ class SettingsDialog(QDialog):
         c.ui_language = self.ui_lang.currentData()
         c.start_hidden = self.hidden.isChecked()
         c.api_server, c.api_port = self.api_on.isChecked(), self.api_port.value()
+        c.api_token = self.api_token.text().strip()
         c.check_updates = self.chk_updates.isChecked()
         desktop.set_autostart(self.autostart.isChecked())
         if self.gnome:  # only when the user changed it (don't rewrite special keys Qt can't edit)
