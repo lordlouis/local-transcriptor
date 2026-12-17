@@ -66,7 +66,8 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):  # quieter than the default (one line per request to stderr)
         pass
 
-    def _send(self, code: int, body: bytes | str | dict, ctype: str = "application/json") -> None:
+    def _send(self, code: int, body: bytes | str | dict, ctype: str = "application/json",
+              headers: dict | None = None) -> None:
         if isinstance(body, dict):
             body = json.dumps(body, ensure_ascii=False)
         if isinstance(body, str):
@@ -75,10 +76,12 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
-    def _error(self, code: int, message: str) -> None:
+    def _error(self, code: int, message: str, headers: dict | None = None) -> None:
         # Read a small unread body first: closing a socket with data still unread makes Windows reset the
         # connection, and the client then sees a broken connection instead of this answer.
         size = int(self.headers.get("Content-Length") or 0) if not getattr(self, "_body_read", False) else 0
@@ -86,8 +89,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.rfile.read(size)
         elif size:
             self.close_connection = True
-        self._send(code, {"error": {"message": message, "type": "invalid_request_error" if code < 500
-                                    else "server_error"}})
+        kind = "rate_limit_error" if code == 429 else "invalid_request_error" if code < 500 else "server_error"
+        self._send(code, {"error": {"message": message, "type": kind}}, headers=headers)
 
     def _allowed(self) -> bool:
         self._body_read = False  # one handler serves every request of a kept-alive connection
@@ -130,16 +133,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         slots = type(self).slots
         if slots is not None and not slots.acquire(blocking=False):
-            self.close_connection = True
-            self.send_response(429)
-            self.send_header("Retry-After", "5")
-            body = json.dumps({"error": {"message": "too many requests at once; retry shortly",
-                                         "type": "rate_limit_error"}}).encode()
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Connection", "close")
-            self.end_headers()
-            self.wfile.write(body)
+            self._error(429, "too many requests at once; retry shortly", {"Retry-After": "5"})
             return
         try:
             self._transcribe_upload(size)
