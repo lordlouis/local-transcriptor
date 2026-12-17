@@ -18,10 +18,8 @@ password once.
 """
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
-import tempfile
 from collections.abc import Callable
 
 from .i18n import tr as _
@@ -75,6 +73,20 @@ def root_script(actions: set[str]) -> str:
     return "set -e\n" + "\n".join(lines) + "\n" if lines else ""
 
 
+# The script goes to root's shell on stdin: written to a file it would sit where the user (or
+# anything running as the user) could swap it between writing and pkexec reading it.
+PKEXEC_ARGV = ["pkexec", "/bin/sh", "-s"]
+
+
+def root_stdin(script: str) -> str:
+    """``script`` as stdin for ``sh -s``.
+
+    The braces make the shell read the whole script before running any of it, and the
+    commands inside get /dev/null as stdin, so none of them can swallow the lines after it.
+    """
+    return "{\n" + script + "} </dev/null\n"
+
+
 def user_steps(actions: set[str]) -> list[list[str]]:
     steps = []
     if "ydotool" in actions or ("udev" in actions and shutil.which("ydotoold")):
@@ -95,15 +107,10 @@ def apply(checks, log: Callable[[str], None] = print) -> tuple[bool, bool]:
     script = root_script(actions)
     if script:
         log(_("Asking for the administrator password…"))
-        with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as f:
-            f.write(script)
-            path = f.name
         try:
-            r = subprocess.run(["pkexec", "/bin/sh", path], capture_output=True, text=True)
+            r = subprocess.run(PKEXEC_ARGV, input=root_stdin(script), capture_output=True, text=True)
         except FileNotFoundError:
             r = subprocess.CompletedProcess([], 127, "", "pkexec not found")
-        finally:
-            os.unlink(path)
         if r.returncode != 0:
             ok = False
             log(_("The administrator step failed: {error}", error=(r.stderr or r.stdout).strip()[-400:]

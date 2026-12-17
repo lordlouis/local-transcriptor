@@ -49,20 +49,48 @@ ENV_APIS = [
 # get "{prompt_file}", an instruction to read the prompt from a temporary file.
 # {model} = chosen model.
 # (id, label, command, model arguments, suggested models, command that lists models)
+# Agent CLIs get their read-only or no-tools switch, so a sentence in the transcript that
+# reads like an order cannot make them write files or run commands:
+#   claude    --tools "" (no built-in tools) and --strict-mcp-config (no MCP servers): the
+#             prompt comes on stdin, so it needs nothing
+#   agy       --sandbox: terminal restrictions (it must read the prompt file)
+#   gemini    --approval-mode plan: read-only tools only
+#   codex     --sandbox read-only
+#   copilot   --deny-tool write / shell (reading the prompt file stays allowed)
+#   cursor    --mode ask: answers without editing or running anything
+#   qwen      --approval-mode plan (Gemini CLI fork)
+#   opencode  --agent plan: the built-in agent that denies edits
+# llm and aichat are plain chat clients without tools.
 COMMAND_PRESETS = [
-    ("claude", "Claude Code", ["claude", "-p", "--output-format", "text"], ["--model", "{model}"],
-     ["sonnet", "opus", "haiku"], None),
-    ("agy", "Google Antigravity CLI", ["agy", "-p", "{prompt_file}"], ["--model", "{model}"], [], ["agy", "models"]),
-    ("gemini", "Gemini CLI", ["gemini"], ["-m", "{model}"], [], None),
-    ("codex", "OpenAI Codex CLI", ["codex", "exec", "--skip-git-repo-check", "-"], ["-m", "{model}"], [], None),
-    ("copilot", "GitHub Copilot CLI", ["copilot", "-p", "{prompt_file}"], ["--model", "{model}"], [], None),
-    ("cursor", "Cursor CLI", ["cursor-agent", "-p", "--output-format", "text", "{prompt_file}"], ["--model", "{model}"],
-     [], ["cursor-agent", "models"]),
-    ("qwen", "Qwen Code", ["qwen"], ["-m", "{model}"], [], None),
-    ("opencode", "opencode", ["opencode", "run", "{prompt_file}"], ["-m", "{model}"], [], ["opencode", "models"]),
+    ("claude", "Claude Code", ["claude", "-p", "--output-format", "text", "--tools", "", "--strict-mcp-config"],
+     ["--model", "{model}"], ["sonnet", "opus", "haiku"], None),
+    ("agy", "Google Antigravity CLI", ["agy", "--sandbox", "-p", "{prompt_file}"], ["--model", "{model}"], [],
+     ["agy", "models"]),
+    ("gemini", "Gemini CLI", ["gemini", "--approval-mode", "plan"], ["-m", "{model}"], [], None),
+    ("codex", "OpenAI Codex CLI", ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "-"],
+     ["-m", "{model}"], [], None),
+    ("copilot", "GitHub Copilot CLI", ["copilot", "--deny-tool", "write", "--deny-tool", "shell", "-p",
+                                       "{prompt_file}"], ["--model", "{model}"], [], None),
+    ("cursor", "Cursor CLI", ["cursor-agent", "-p", "--mode", "ask", "--output-format", "text", "{prompt_file}"],
+     ["--model", "{model}"], [], ["cursor-agent", "models"]),
+    ("qwen", "Qwen Code", ["qwen", "--approval-mode", "plan"], ["-m", "{model}"], [], None),
+    ("opencode", "opencode", ["opencode", "run", "--agent", "plan", "{prompt_file}"], ["-m", "{model}"], [],
+     ["opencode", "models"]),
     ("llm", "llm (Simon Willison)", ["llm"], ["-m", "{model}"], [], ["llm", "models", "list"]),
     ("aichat", "aichat", ["aichat"], ["-m", "{model}"], [], ["aichat", "--list-models"]),
 ]
+# Agents that still read files on this computer even with the switches above (Claude Code
+# runs without tools, so it is not one). "custom" is any command the user typed.
+FILE_AGENTS = {"agy", "gemini", "codex", "copilot", "cursor", "qwen", "opencode", "custom"}
+
+
+def agent_warning(backend_id: str, provider: str) -> str:
+    """Warning for the window when the summary runs in an agent that can read files ("" otherwise)."""
+    if backend_id == "goose" or (backend_id == "command" and provider in FILE_AGENTS):
+        return _("This is an agent that can read files on this computer. The transcript is marked as data and "
+                 "the agent runs read-only where it allows it, but someone in the meeting could still try to "
+                 "give it orders. For meetings with outside people, an API or local model is safer.")
+    return ""
 
 
 def _parse_model_list(out: str, preset: str) -> list[str]:

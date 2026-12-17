@@ -137,7 +137,7 @@ def test_prompt_braces_are_escaped(tmp_path, monkeypatch):
     monkeypatch.setattr(prompts, "PROMPTS_DIR", tmp_path)
     prompts.save_prompt("summary", "en", "Use JSON {\"a\": 1}\n{transcript}")
     out = prompts.load_prompt("summary", "en").format(transcript="hi")
-    assert out == "Use JSON {\"a\": 1}\nhi"
+    assert out.endswith("Use JSON {\"a\": 1}\n<transcript>\nhi\n</transcript>")
     assert "TRANSCRIPCIÓN" in prompts.load_prompt("summary", "es")  # other language untouched
     prompts.save_prompt("summary", "en", prompts.DEFAULTS["summary"]["en"])  # restoring = deleting the file
     assert not (tmp_path / "summary.en.md").exists()

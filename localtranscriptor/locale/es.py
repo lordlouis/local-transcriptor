@@ -42,6 +42,11 @@ ES.update({
 ES.update({
     "Command not found: {cmd}": "No se encontró el comando: {cmd}",
     "{cmd} exited with code {code}: {error}": "{cmd} terminó con código {code}: {error}",
+    "{cmd} took longer than {minutes} minutes and was stopped.": "{cmd} tardó más de {minutes} minutos y se detuvo.",
+    "optional": "opcional",
+    "API key": "Clave de API",
+    "If set, programs must send it as their API key (Authorization: Bearer …). Keeps out other users and sandboxed apps on this computer.": "Si la defines, los programas deben enviarla como su clave de API (Authorization: Bearer …). Deja fuera a otros usuarios y apps aisladas de esta computadora.",
+    "This is an agent that can read files on this computer. The transcript is marked as data and the agent runs read-only where it allows it, but someone in the meeting could still try to give it orders. For meetings with outside people, an API or local model is safer.": "Es un agente que puede leer archivos de esta computadora. La transcripción va marcada como datos y el agente corre en modo de solo lectura donde lo permite, pero alguien en la reunión aún podría intentar darle órdenes. Para reuniones con personas externas es más seguro usar una API o un modelo local.",
     "Goose default": "Predeterminado de Goose",
     "Provider '{name}' has no base URL": "El proveedor '{name}' no tiene URL base",
     "Choose a model for {name}": "Elige un modelo para {name}",

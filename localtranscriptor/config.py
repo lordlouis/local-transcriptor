@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import APP_ID
 from .platforms import config_dir, data_dir
+from .private import private_dir, write_private
 
 CONFIG_DIR = config_dir(APP_ID)
 CONFIG_FILE = CONFIG_DIR / "config.json"
@@ -111,6 +112,7 @@ class AppConfig:
     update_notified: str = ""  # last version announced in a notification (once per version)
     api_server: bool = False
     api_port: int = 8182
+    api_token: str = ""  # optional key other programs must send (Authorization: Bearer …)
     ui_language: str = "auto"  # auto | en | es
     output_dir: str = ""  # "" = ~/Transcripts (English) or ~/Transcripciones (Spanish)
     models_dir: str = ""  # "" = ~/.local/share/local-transcriptor/models
@@ -172,9 +174,10 @@ class AppConfig:
         return cfg
 
     def save(self) -> None:
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        # It holds API keys (remote_api_key, providers' api_key): only the user may read it.
+        private_dir(CONFIG_DIR)
         tmp = CONFIG_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(asdict(self), indent=2, ensure_ascii=False), encoding="utf-8")
+        write_private(tmp, json.dumps(asdict(self), indent=2, ensure_ascii=False))
         tmp.replace(CONFIG_FILE)
 
 

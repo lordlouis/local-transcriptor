@@ -7,9 +7,15 @@ Listens on 127.0.0.1 only. Routes:
 * ``GET /v1/models``, ``GET /health`` (and ``/docs``, which some clients probe)
 
 Requests share the engine with dictation and meetings (one at a time on the NPU).
+
+Optional key: with ``token`` set, every route but ``/health`` needs ``Authorization: Bearer
+<token>`` (what OpenAI clients send as their API key), so other users or sandboxed programs
+on the same computer cannot use it. At most ``max_concurrent`` uploads are read and decoded
+at once; more get 429 instead of each holding up to MAX_BODY in memory.
 """
 from __future__ import annotations
 
+import hmac
 import json
 import threading
 import time
@@ -22,6 +28,7 @@ from . import __version__
 
 MAX_BODY = 500 * 1024 * 1024  # 500 MB: an hour of video is usually less
 MODEL_ID = "whisper-1"
+MAX_CONCURRENT = 2  # uploads read/decoded at once (transcription itself is one at a time anyway)
 _LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 
 
@@ -53,11 +60,14 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = f"local-transcriptor/{__version__}"
     protocol_version = "HTTP/1.1"
     transcribe = None  # set per server: (pcm bytes, language, prompt) -> STTResult
+    token = ""  # set per server: required as "Authorization: Bearer <token>" when not empty
+    slots: threading.BoundedSemaphore | None = None  # set per server: concurrent uploads
 
     def log_message(self, fmt, *args):  # quieter than the default (one line per request to stderr)
         pass
 
-    def _send(self, code: int, body: bytes | str | dict, ctype: str = "application/json") -> None:
+    def _send(self, code: int, body: bytes | str | dict, ctype: str = "application/json",
+              headers: dict | None = None) -> None:
         if isinstance(body, dict):
             body = json.dumps(body, ensure_ascii=False)
         if isinstance(body, str):
@@ -66,10 +76,12 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
-    def _error(self, code: int, message: str) -> None:
+    def _error(self, code: int, message: str, headers: dict | None = None) -> None:
         # Read a small unread body first: closing a socket with data still unread makes Windows reset the
         # connection, and the client then sees a broken connection instead of this answer.
         size = int(self.headers.get("Content-Length") or 0) if not getattr(self, "_body_read", False) else 0
@@ -77,8 +89,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.rfile.read(size)
         elif size:
             self.close_connection = True
-        self._send(code, {"error": {"message": message, "type": "invalid_request_error" if code < 500
-                                    else "server_error"}})
+        kind = "rate_limit_error" if code == 429 else "invalid_request_error" if code < 500 else "server_error"
+        self._send(code, {"error": {"message": message, "type": kind}}, headers=headers)
 
     def _allowed(self) -> bool:
         self._body_read = False  # one handler serves every request of a kept-alive connection
@@ -90,6 +102,12 @@ class _Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin"):
             self._error(403, "requests from web pages are not accepted")
             return False
+        if self.token and urlparse(self.path).path.rstrip("/") != "/health":
+            auth = self.headers.get("Authorization") or ""
+            given = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+            if not hmac.compare_digest(given.encode(), self.token.encode()):
+                self._error(401, "a valid API key is required (Authorization: Bearer …)")
+                return False
         return True
 
     def do_GET(self):  # noqa: N802 - http.server API
@@ -113,6 +131,17 @@ class _Handler(BaseHTTPRequestHandler):
         if size <= 0 or size > MAX_BODY:
             self._error(413 if size else 411, "the file is too large" if size else "Content-Length is required")
             return
+        slots = type(self).slots
+        if slots is not None and not slots.acquire(blocking=False):
+            self._error(429, "too many requests at once; retry shortly", {"Retry-After": "5"})
+            return
+        try:
+            self._transcribe_upload(size)
+        finally:
+            if slots is not None:
+                slots.release()
+
+    def _transcribe_upload(self, size: int) -> None:
         body = self.rfile.read(size)
         self._body_read = True
         fields, upload = parse_multipart(self.headers.get("Content-Type", ""), body)
@@ -147,11 +176,13 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class TranscriptionServer:
-    def __init__(self, port: int, transcribe):
-        handler = type("Handler", (_Handler,), {"transcribe": staticmethod(transcribe)})
+    def __init__(self, port: int, transcribe, token: str = "", max_concurrent: int = MAX_CONCURRENT):
+        handler = type("Handler", (_Handler,), {"transcribe": staticmethod(transcribe), "token": token.strip(),
+                                                "slots": threading.BoundedSemaphore(max(1, max_concurrent))})
         self.httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)  # OSError if the port is taken
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
+        self.token = token.strip()
         self.url = f"http://127.0.0.1:{self.port}/v1"
         self._thread = threading.Thread(target=self.httpd.serve_forever, name="api", daemon=True)
         self._thread.start()

@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+
+from .private import open_private, private_dir
 
 # Text written *into* transcript files follows the speech language, not the UI language.
 CONTENT = {
@@ -35,6 +38,42 @@ class Segment:
         return f"[{self.ts}] [{self.speaker}] {self.text}"
 
 
+class SessionLog:
+    """Diagnostics next to the transcript (same name, ``.log``): engine, settings and what
+    happened to each phrase (duration, level, timing, retries, what was dropped and why).
+
+    It never holds more than the transcript itself does, and is opened only on first write.
+    """
+
+    def __init__(self, path: Path | None):
+        self.path = path
+        self._fh = None
+        self._lock = threading.Lock()
+        self.counts: dict[str, int] = {}
+
+    def count(self, key: str) -> None:
+        key = key.rstrip(":")
+        self.counts[key] = self.counts.get(key, 0) + 1
+
+    def write(self, line: str) -> None:
+        if self.path is None:
+            return
+        with self._lock:
+            try:
+                if self._fh is None:
+                    self._fh = open_private(self.path, "a")
+                self._fh.write(f"{dt.datetime.now():%H:%M:%S.%f}"[:12] + "  " + line.rstrip() + "\n")
+                self._fh.flush()
+            except OSError:
+                self.path = None  # a full or read-only disk must not stop the transcription
+
+    def close(self) -> None:
+        with self._lock:
+            if self._fh:
+                self._fh.close()
+                self._fh = None
+
+
 class Transcript:
     def __init__(self, out_dir: str | Path, kind: str = "meeting", lang: str = "en", source: str = ""):
         self.started = dt.datetime.now()
@@ -43,12 +82,13 @@ class Transcript:
         self.segments: list[Segment] = []
         self.summary: str = ""
         self.aliases: dict[str, str] = {}  # speaker renamed by the user: applies to later segments too
-        out = Path(out_dir).expanduser()
-        out.mkdir(parents=True, exist_ok=True)
+        # A folder the user picked keeps its permissions; one created here is 0700. Files are 0600.
+        out = private_dir(out_dir, tighten=False)
         # A transcribed file: "<file name>_transcripcion_<date>.md"; otherwise "reunion_<date>.md".
         stem = f"{Path(source).stem[:80]}_" if source else ""
         self.path = out / f"{stem}{content_text(lang, kind)}_{self.started:%Y-%m-%d_%H-%M-%S}.md"
         self._fh = None
+        self.log = SessionLog(self.path.with_suffix(".log"))
 
     _LINE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s*\[([^\]]+)\]\s*(.*?)\s*$")
     # "## Resumen" (Spanish), "## Minuta" (earlier versions / transcribir_sistema.py) or "## Summary".
@@ -61,6 +101,7 @@ class Transcript:
         tr = cls.__new__(cls)
         tr.started = dt.datetime.fromtimestamp(path.stat().st_mtime)
         tr.kind, tr.lang, tr.path, tr._fh, tr.segments, tr.aliases = "meeting", "en", path, None, [], {}
+        tr.log = SessionLog(None)  # opened from disk: only a new recording writes a log
         content = path.read_text(encoding="utf-8")
         if content.startswith(f"# {CONTENT['es']['transcript']}"):
             tr.lang = "es"
@@ -81,7 +122,7 @@ class Transcript:
         self.segments.append(seg)
         if self._fh is None:
             new = not self.path.exists() or self.path.stat().st_size == 0
-            self._fh = open(self.path, "a", encoding="utf-8")
+            self._fh = open_private(self.path, "a")
             if new:  # after a rewrite() the header is already there
                 self._fh.write(self._header())
         self._fh.write(seg.line() + "  \n")
@@ -133,7 +174,7 @@ class Transcript:
     def rewrite(self) -> Path:
         """Rewrite the whole file (after merging speakers or adding the summary)."""
         self.close()
-        with open(self.path, "w", encoding="utf-8") as f:
+        with open_private(self.path, "w") as f:
             f.write(self._header())
             for s in self.segments:
                 f.write(s.line() + "  \n")

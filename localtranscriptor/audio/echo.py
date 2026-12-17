@@ -9,6 +9,7 @@ envelope and is kept.
 """
 from __future__ import annotations
 
+import re
 import time
 from collections import deque
 
@@ -87,6 +88,23 @@ PHANTOM_PHRASES = {
 }
 
 
-def is_phantom(text: str) -> bool:
-    t = text.lower().strip(" .,!¡?¿…")
-    return t in PHANTOM_PHRASES
+# From the system audio, Whisper invents these while only *you* are talking: the other side's
+# microphone sends back a faint copy of your voice (no headphones there) or just noise.
+SYSTEM_PHANTOM_PHRASES = PHANTOM_PHRASES | {
+    "sí", "sí sí", "sí sí sí", "sí está bien", "ok", "okay", "bueno", "y", "qué", "eso", "comía",
+    "suscríbete al canal", "yes", "okay okay", "right",
+}
+
+
+def _phrase_key(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]+", " ", text.lower()).split())
+
+
+def is_phantom(text: str, phrases: set[str] = PHANTOM_PHRASES) -> bool:
+    return _phrase_key(text) in phrases
+
+
+def active_fraction(activity: SystemActivity, t0: float, t1: float, speech_prob: float = 0.5) -> float:
+    """Fraction of [t0, t1] in which ``activity`` (another channel) had speech."""
+    w = activity.window(t0, t1)
+    return float(np.mean(w[:, 2] >= speech_prob)) if len(w) else 0.0

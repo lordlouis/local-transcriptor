@@ -15,8 +15,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+import re
 import time
-from dataclasses import dataclass
+import zlib
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
@@ -33,6 +35,7 @@ class STTResult:
     text: str
     seconds: float
     audio_seconds: float
+    notes: list[str] = field(default_factory=list)  # what was fixed or retried, for the session log
 
 
 class STTEngine:
@@ -180,29 +183,41 @@ class OpenVINOWhisper(STTEngine):
 
     def transcribe(self, pcm: bytes, language: str | None = None, prompt: str = "") -> STTResult:
         audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        seconds = len(audio) / 16000
         lang = language or self.language
+        notes: list[str] = []
+        t0 = time.time()
         with self._lock:
-            cfg = self.pipe.get_generation_config()
-            cfg.task = "transcribe"
-            if lang:
-                cfg.language = f"<|{lang}|>"
-            use_prompt = bool(prompt) and self._prompt_ok and hasattr(cfg, "initial_prompt")
-            if use_prompt:
-                cfg.initial_prompt = prompt  # the user's vocabulary, as "previous text"
-            t0 = time.time()
-            try:
-                res = self.pipe.generate(audio.tolist(), cfg)
-            except Exception:
-                if not use_prompt:
-                    raise
-                # Some devices' pipelines reject a prompt: transcribe without one from now on.
-                self._prompt_ok = False
-                print("[stt] this Whisper pipeline does not accept a prompt; vocabulary is ignored")
-                cfg.initial_prompt = None
-                res = self.pipe.generate(audio.tolist(), cfg)
-            dt = time.time() - t0
-        text = res.texts[0] if hasattr(res, "texts") else str(res)
-        return STTResult(text.strip(), dt, len(audio) / 16000)
+            use_prompt = bool(prompt) and self._prompt_ok
+            text = self._generate(audio, lang, prompt if use_prompt else "", seconds)
+            if use_prompt and is_looping(text):
+                # The vocabulary prompt makes loops likelier: the same phrase without it.
+                notes.append(f"loop (compression {compression_ratio(text):.1f}) → retried without vocabulary")
+                retry = self._generate(audio, lang, "", seconds)
+                if not is_looping(retry) or len(retry) < len(text):
+                    text = retry
+        return STTResult(text.strip(), time.time() - t0, seconds, notes)
+
+    def _generate(self, audio: np.ndarray, lang: str | None, prompt: str, seconds: float) -> str:
+        cfg = self.pipe.get_generation_config()
+        cfg.task = "transcribe"
+        if lang:
+            cfg.language = f"<|{lang}|>"
+        # A loop runs to the token limit: a limit sized to the phrase ends it early.
+        cfg.max_new_tokens = max_tokens_for(seconds)
+        if prompt and hasattr(cfg, "initial_prompt"):
+            cfg.initial_prompt = prompt  # the user's vocabulary, as "previous text"
+        try:
+            res = self.pipe.generate(audio.tolist(), cfg)
+        except Exception:
+            if not prompt:
+                raise
+            # Some devices' pipelines reject a prompt: transcribe without one from now on.
+            self._prompt_ok = False
+            print("[stt] this Whisper pipeline does not accept a prompt; vocabulary is ignored")
+            cfg.initial_prompt = None
+            res = self.pipe.generate(audio.tolist(), cfg)
+        return res.texts[0] if hasattr(res, "texts") else str(res)
 
     def close(self) -> None:
         with self._lock:  # after a transcription in progress
@@ -435,6 +450,11 @@ _HALLUCINATIONS = {
     "¡suscríbete!",
     "...",
     "you",
+    "suscríbete al canal",
+    "suscríbete a mi canal",
+    "gracias por ver",
+    "subtítulos por la comunidad de amara.org",
+    "amara.org",
     "thank you.",
     "thanks for watching!",
     "thank you for watching.",
@@ -447,3 +467,77 @@ def clean_text(text: str) -> str:
     if t.lower().strip(" .!¡") in {h.strip(" .!¡") for h in _HALLUCINATIONS}:
         return ""
     return t
+
+
+# ------------------------------------------------------------------ repetition loops
+# Whisper decodes greedily: once it repeats a word it can keep repeating it until the
+# token limit ("pues, pues, pues, …"). More likely with a prompt (the vocabulary) and on
+# noisy or cut audio. These helpers find and undo such loops.
+_WORD = re.compile(r"\S+")
+
+
+def _norm(word: str) -> str:
+    return re.sub(r"[\W_]+", "", word.lower())
+
+
+def compression_ratio(text: str) -> float:
+    """Whisper's own loop test: repeated text compresses far better than speech (> 2.4)."""
+    raw = text.encode("utf-8")
+    return len(raw) / max(1, len(zlib.compress(raw)))
+
+
+def _runs(words: list[str], limit: int):
+    """Yield (start, size, count) of each run of the same 1–8 word phrase repeated more than ``limit`` times."""
+    norm = [_norm(w) for w in words]
+    i = 0
+    while i < len(words):
+        best = None
+        for size in range(1, 9):
+            if i + size * (limit + 1) > len(words):
+                break
+            unit = norm[i:i + size]
+            if not any(unit):
+                continue
+            count = 1
+            while norm[i + count * size:i + (count + 1) * size] == unit:
+                count += 1
+            # A cut-off last repetition ("pues, pues, pu") still belongs to the run.
+            if count > limit and (best is None or count * size > best[2] * best[1]):
+                best = (i, size, count)
+        if best:
+            yield best
+            i = best[0] + best[1] * best[2]
+        else:
+            i += 1
+
+
+# People do say "no, no, no, no"; six times in a row is a loop.
+MAX_REPEATS = 5
+
+
+def is_looping(text: str, max_repeats: int = MAX_REPEATS) -> bool:
+    words = _WORD.findall(text)
+    if len(words) >= 12 and compression_ratio(text) > 2.4:
+        return True
+    return next(_runs(words, max_repeats), None) is not None
+
+
+def collapse_repeats(text: str, keep: int = 3) -> str:
+    """Cut each loop (a phrase repeated more than MAX_REPEATS times in a row) down to ``keep`` repetitions."""
+    words = _WORD.findall(text)
+    out, i = [], 0
+    for start, size, count in _runs(words, MAX_REPEATS):
+        out += words[i:start + size * keep]
+        i = start + size * count
+        if out:
+            out[-1] = out[-1].rstrip(",;") + "…"
+    rest = words[i:]
+    if len(rest) == 1 and out and _norm(rest[0]) and _norm(out[-1]).startswith(_norm(rest[0])):
+        rest = []  # the cut-off end of the loop ("pues, pues, pu")
+    out += rest
+    return " ".join(out)
+
+
+def max_tokens_for(audio_seconds: float) -> int:
+    """Enough tokens for very fast speech (~6 words/s), not for a 400-token loop."""
+    return min(440, int(audio_seconds * 12) + 24)
