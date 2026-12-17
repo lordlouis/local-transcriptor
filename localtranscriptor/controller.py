@@ -16,7 +16,7 @@ from PySide6.QtCore import QObject, Signal
 
 from .audio import devices
 from .audio.capture import AudioCapture, SignalWatchdog
-from .audio.echo import SystemActivity, echo_score, is_phantom
+from .audio.echo import SYSTEM_PHANTOM_PHRASES, SystemActivity, active_fraction, echo_score, is_phantom
 from .audio.segmenter import VADSegmenter
 from .audio.vad import create_vad, rms_level
 from . import APP_NAME
@@ -26,10 +26,20 @@ from .llm.backends import create_client
 from .llm.clients import LLMClient, LLMError
 from .llm.prompts import load_prompt, parse_summary
 from .output import deliver
-from .stt.engines import ModelMissing, STTEngine, clean_text, create_engine
+from .stt.engines import ModelMissing, STTEngine, clean_text, collapse_repeats, create_engine, is_looping
+from . import __version__
 from .transcript import Segment, Transcript, content_text
 
 IDLE, DICTATION, MEETING, PROCESSING, FILE = "idle", "dictation", "meeting", "processing", "file"
+
+
+def level_dbfs(pcm: bytes) -> float:
+    """Loudness of a phrase (RMS, dB below full scale): phantom text comes from quiet audio."""
+    import numpy as np
+
+    x = np.frombuffer(pcm, dtype=np.int16).astype(np.float32)
+    rms = float(np.sqrt(np.mean(x**2))) if len(x) else 0.0
+    return 20 * np.log10(max(rms, 1.0) / 32768)
 
 
 _LOAD_WAIT = 900  # seconds a phrase waits for the engine (the first NPU compile takes ~2 minutes)
@@ -197,7 +207,7 @@ class Controller(QObject):
             self._last_use = time.monotonic()
         if prompt and is_prompt_echo(res.text, prompt):
             res.text = ""
-        res.text = clean_text(res.text)
+        res.text = clean_text(collapse_repeats(res.text))
         return res
 
     def _stt_usable(self) -> bool:
@@ -289,6 +299,9 @@ class Controller(QObject):
                 save_load_time(key, self._last_use - t0)
             self.stt_ready.emit(self.stt.name, self.stt.device)
             self.status.emit(_("Ready · {engine}", engine=self.stt.name))
+            if self.transcript is not None:
+                self.transcript.log.write(f"speech engine ready after {time.monotonic() - t0:.0f} s: "
+                                          f"{self._engine_desc()}")
         except ModelMissing as exc:
             self.status.emit(_("The speech model has not been downloaded"))
             self.model_missing.emit(str(exc))
@@ -432,8 +445,55 @@ class Controller(QObject):
                 self._busy -= 1
             self._last_use = time.monotonic()
         if prompt and is_prompt_echo(res.text, prompt):
+            res.notes.append(f"dropped: it only repeated the vocabulary ({res.text[:80]!r})")
             res.text = ""
+        if is_looping(res.text):  # still a loop (or a cloud service's): keep the phrase, cut the loop
+            res.notes.append(f"loop cut: {res.text[:120]!r}…")
+            res.text = collapse_repeats(res.text)
         return res
+
+    # ------------------------------------------------------------ session log
+    def _log_start(self, tr: Transcript, channels: list[tuple[str, str]]) -> None:
+        from .vocabulary import whisper_usage
+
+        c, a = self.cfg, self.cfg.audio
+        used, total = whisper_usage(c.vocabulary)
+        tr.log.write(f"Local Transcriptor {__version__} · {sys.platform} · {tr.kind} · {tr.path.name}")
+        tr.log.write(f"speech engine: {self._engine_desc()}")
+        tr.log.write(f"language: {c.stt.language or 'auto'} · vocabulary: {used} of {total} terms reach Whisper")
+        tr.log.write(f"VAD: {self.vad_name or '?'} · threshold {a.vad_threshold} · silence {a.silence_sec} s · "
+                     f"max phrase {a.max_segment_sec} s · echo filter {'on' if a.echo_filter else 'off'} · "
+                     f"speaker identification {'on' if c.diarization.enabled else 'off'}")
+        for ch, dev in channels:
+            tr.log.write(f"channel {ch}: {dev or 'default'}")
+        tr.log.write("columns: phrase start · channel · seconds of audio · level dBFS · seconds of STT · "
+                     "speaker: text")
+
+    def _engine_desc(self) -> str:
+        e = self.stt
+        if e is None:
+            return "loading (phrases wait for it)"
+        s = self.cfg.stt
+        model = s.model_path or s.model_id if s.backend == "local" else f"{s.remote_provider} {s.remote_model}"
+        prompt = getattr(e, "_prompt_ok", None)
+        extra = "" if prompt is None else f" · vocabulary prompt {'yes' if prompt else 'no (device rejects it)'}"
+        return f"{e.name} · {getattr(e, 'device', '?')} · {model}{extra}"
+
+    def _log_phrase(self, tr: Transcript | None, ts: str, ch: str, pcm: bytes, res=None,
+                    speaker: str = "", text: str = "", dropped: str = "") -> None:
+        if tr is None:
+            return
+        stt = f"{res.seconds:5.2f}" if res is not None else "    -"
+        head = f"[{ts}] {ch:6} {len(pcm) / 32000:5.1f}s {level_dbfs(pcm):6.1f} dB  stt {stt}s  "
+        if dropped:
+            tr.log.count(dropped.split(":")[0])
+            tr.log.write(head + f"DROPPED ({dropped})" + (f": {text!r}" if text else ""))
+        else:
+            tr.log.count("phrases")
+            tr.log.write(head + f"{speaker}: {text}")
+        for note in (res.notes if res is not None else []):
+            tr.log.count(note.split(" ")[0])
+            tr.log.write("    ↳ " + note)
 
     # ------------------------------------------------------------ meeting
     def toggle_meeting(self, include_mic: bool = True) -> None:
@@ -475,9 +535,11 @@ class Controller(QObject):
                                    state=st.describe()))
         self._captures, self._segmenters = [], []
         self._system = SystemActivity()
+        self._mic_activity = SystemActivity()
         self.echo_dropped = 0
         for ch, dev in channels:
             self._add_channel(ch, dev)
+        self._log_start(self.transcript, channels)
         self._set_mode(MEETING)
         self.status.emit(_("Recording meeting → {path}", path=self.transcript.path))
         if self.stt is None:
@@ -488,12 +550,14 @@ class Controller(QObject):
         a = self.cfg.audio
         ts_holder = {"t": None}
         def on_phrase(pcm: bytes) -> None:
-            echo = None
+            echo, now = None, time.monotonic()
             if ch == "mic" and a.echo_filter:
                 # Scored now, against the system audio of these same seconds: the phrase may wait for
                 # the engine (still loading) longer than that history is kept.
-                echo = echo_score(pcm, time.monotonic(), self._system)
-            self._pending.append(self._pipe_pool.submit(self._meeting_task, ch, pcm, ts_holder["t"], echo))
+                echo = echo_score(pcm, now, self._system)
+            mic_overlap = active_fraction(self._mic_activity, now - len(pcm) / 32000, now) if ch == "system" else 0.0
+            self._pending.append(self._pipe_pool.submit(self._meeting_task, ch, pcm, ts_holder["t"], echo,
+                                                        mic_overlap))
 
         seg = VADSegmenter(create_vad(), on_phrase, threshold=a.vad_threshold, silence_sec=a.silence_sec,
                            max_sec=a.max_segment_sec)
@@ -506,6 +570,8 @@ class Controller(QObject):
             prob = seg.feed(block)
             if ch == "system":
                 self._system.feed(block, prob)
+            else:
+                self._mic_activity.feed(block, prob)
             if seg.speaking and not was:
                 ts_holder["t"] = dt.datetime.now().strftime("%H:%M:%S")
             self._emit_level(ch, block, prob)
@@ -539,8 +605,10 @@ class Controller(QObject):
             self.notify.emit(_("Speaker identification"), _("Speaker identification disabled: {error}",
                                                              error=str(exc)[:200]))
 
-    def _meeting_task(self, ch: str, pcm: bytes, ts: str | None, echo: tuple[float, float] | None = None) -> None:
+    def _meeting_task(self, ch: str, pcm: bytes, ts: str | None, echo: tuple[float, float] | None = None,
+                      mic_overlap: float = 0.0) -> None:
         ts = ts or dt.datetime.now().strftime("%H:%M:%S")
+        tr = self.transcript
         system_talking = False
         if echo is not None:
             # Without headphones the mic hears the speakers; Whisper turns that into phantom text.
@@ -548,6 +616,8 @@ class Controller(QObject):
             system_talking = active >= 0.3
             if system_talking and corr >= 0.6:
                 self.echo_dropped += 1
+                self._log_phrase(tr, ts, ch, pcm, dropped=f"echo: correlation {corr:.2f} with the system audio, "
+                                                          f"which had speech {active:.0%} of the time")
                 return
         emb, dur, speaker = None, len(pcm) / 32000, self.cfg.mic_label if ch == "mic" else self.cfg.system_label
         if ch == "system" and self._speaker_id is not None:
@@ -561,13 +631,25 @@ class Controller(QObject):
             res = self._recognize(pcm)
         except Exception as exc:  # noqa: BLE001
             self.status.emit(_("STT error: {error}", error=exc))
+            self._log_phrase(tr, ts, ch, pcm, dropped=f"error: {exc}")
             return
         text = clean_text(res.text)
         if not text or self.transcript is None:
+            self._log_phrase(tr, ts, ch, pcm, res, dropped="empty" if not res.text.strip() else "stock phrase",
+                             text=res.text.strip())
             return
         if system_talking and is_phantom(text):
             self.echo_dropped += 1
+            self._log_phrase(tr, ts, ch, pcm, res, text=text,
+                             dropped=f"phantom: stock phrase while the system audio had speech {echo[1]:.0%}")
             return
+        if ch == "system" and mic_overlap >= 0.5 and is_phantom(text, SYSTEM_PHANTOM_PHRASES):
+            # While you talk, the other side's microphone sends back a faint copy of your voice.
+            self.echo_dropped += 1
+            self._log_phrase(tr, ts, ch, pcm, res, text=text,
+                             dropped=f"phantom: stock phrase while your microphone had speech {mic_overlap:.0%}")
+            return
+        self._log_phrase(tr, ts, ch, pcm, res, speaker=speaker, text=text)
         seg = Segment(ts, ch, speaker, text, emb, dur, res.seconds)
         with self._lock:
             self.transcript.add(seg)
@@ -613,6 +695,8 @@ class Controller(QObject):
         # Same phrase cuts as a meeting: shorter phrases keep one speaker each (better identification).
         seg = VADSegmenter(create_vad(), on_segment, threshold=a.vad_threshold, silence_sec=a.silence_sec,
                            max_sec=a.max_segment_sec)
+        self.vad_name = getattr(seg.vad, "name", "")
+        self._log_start(tr, [("file", path)])
         try:
             for chunk in iter_pcm(path):
                 for i in range(0, len(chunk) - BLOCK_SAMPLES + 1, BLOCK_SAMPLES):
@@ -665,13 +749,20 @@ class Controller(QObject):
                     speaker = self._speaker_id.identify(emb, dur, self.cfg.system_label)
             except Exception as exc:  # noqa: BLE001
                 self.status.emit(_("Voice embedding failed: {error}", error=exc))
+        tr = self.transcript
         try:
             res = self._recognize(pcm)
         except Exception as exc:  # noqa: BLE001
             self.status.emit(_("STT error: {error}", error=exc))
+            self._log_phrase(tr, ts, "file", pcm, dropped=f"error: {exc}")
             return None
         text = clean_text(res.text)
-        return Segment(ts, "system", speaker, text, emb, dur, res.seconds) if text else None
+        if not text:
+            self._log_phrase(tr, ts, "file", pcm, res, dropped="empty" if not res.text.strip() else "stock phrase",
+                             text=res.text.strip())
+            return None
+        self._log_phrase(tr, ts, "file", pcm, res, speaker=speaker, text=text)
+        return Segment(ts, "system", speaker, text, emb, dur, res.seconds)
 
     def stop_meeting(self) -> None:
         self._stop_captures()
@@ -703,11 +794,15 @@ class Controller(QObject):
             before = [s.speaker for s in tr.segments]
             n = consolidate(tr.segments, self.cfg.diarization.cluster_distance, prefix)
             keep_user_names(tr.segments, before, prefix, (self.cfg.system_label, self.cfg.mic_label))
+            tr.log.write(f"speaker identification: {n} participants (cluster distance "
+                         f"{self.cfg.diarization.cluster_distance})")
             if n:
                 self.status.emit(_("Merged into {n} participants", n=n))
                 self.speakers_changed.emit()
             self._speaker_id.speakers.clear()
         path = tr.rewrite()
+        tr.log.write("end: " + ", ".join(f"{k} {v}" for k, v in sorted(tr.log.counts.items())))
+        tr.log.close()
         self.last_transcript = tr
         self.notify.emit(saved, str(path))
         self._set_mode(IDLE)
@@ -744,7 +839,10 @@ class Controller(QObject):
                 _("{model} is reasoning… {seconds} s", model=label, seconds=int(s)))
             prompt = load_prompt(self.cfg.llm.prompt, tr.lang, self.cfg.vocabulary,
                                  self.summary_notes).format(transcript=tr.text())
+            t0 = time.monotonic()
             out = self._llm.complete(prompt, self.summary_chunk.emit)
+            tr.log.write(f"summary: {label} · {time.monotonic() - t0:.0f} s · {len(prompt)} characters in, "
+                         f"{len(out)} out")
             if not out.strip():
                 if self._summary_cancelled:
                     self.summary_error.emit(_("Summary cancelled"))
@@ -752,13 +850,17 @@ class Controller(QObject):
                     self.summary_error.emit(_("{model} returned no text", model=label))
                 return
         except (LLMError, OSError) as exc:
+            tr.log.write(f"summary failed: {exc}")
             self.summary_error.emit(str(exc))
             return
         except Exception as exc:  # noqa: BLE001 - never fail silently in the worker thread
+            tr.log.write(f"summary failed: {type(exc).__name__}: {exc}")
             self.summary_error.emit(_("Summary failed: {error}", error=f"{type(exc).__name__}: {exc}"))
             return
         finally:
             self._llm = None
+            if tr is not self.transcript:
+                tr.log.close()
         repl, minutes = parse_summary(out)
         if repl:
             tr.rename_speakers(repl)

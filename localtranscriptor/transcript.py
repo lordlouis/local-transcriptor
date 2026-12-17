@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -35,6 +36,42 @@ class Segment:
         return f"[{self.ts}] [{self.speaker}] {self.text}"
 
 
+class SessionLog:
+    """Diagnostics next to the transcript (same name, ``.log``): engine, settings and what
+    happened to each phrase (duration, level, timing, retries, what was dropped and why).
+
+    It never holds more than the transcript itself does, and is opened only on first write.
+    """
+
+    def __init__(self, path: Path | None):
+        self.path = path
+        self._fh = None
+        self._lock = threading.Lock()
+        self.counts: dict[str, int] = {}
+
+    def count(self, key: str) -> None:
+        key = key.rstrip(":")
+        self.counts[key] = self.counts.get(key, 0) + 1
+
+    def write(self, line: str) -> None:
+        if self.path is None:
+            return
+        with self._lock:
+            try:
+                if self._fh is None:
+                    self._fh = open(self.path, "a", encoding="utf-8")
+                self._fh.write(f"{dt.datetime.now():%H:%M:%S.%f}"[:12] + "  " + line.rstrip() + "\n")
+                self._fh.flush()
+            except OSError:
+                self.path = None  # a full or read-only disk must not stop the transcription
+
+    def close(self) -> None:
+        with self._lock:
+            if self._fh:
+                self._fh.close()
+                self._fh = None
+
+
 class Transcript:
     def __init__(self, out_dir: str | Path, kind: str = "meeting", lang: str = "en", source: str = ""):
         self.started = dt.datetime.now()
@@ -49,6 +86,7 @@ class Transcript:
         stem = f"{Path(source).stem[:80]}_" if source else ""
         self.path = out / f"{stem}{content_text(lang, kind)}_{self.started:%Y-%m-%d_%H-%M-%S}.md"
         self._fh = None
+        self.log = SessionLog(self.path.with_suffix(".log"))
 
     _LINE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s*\[([^\]]+)\]\s*(.*?)\s*$")
     # "## Resumen" (Spanish), "## Minuta" (earlier versions / transcribir_sistema.py) or "## Summary".
@@ -61,6 +99,7 @@ class Transcript:
         tr = cls.__new__(cls)
         tr.started = dt.datetime.fromtimestamp(path.stat().st_mtime)
         tr.kind, tr.lang, tr.path, tr._fh, tr.segments, tr.aliases = "meeting", "en", path, None, [], {}
+        tr.log = SessionLog(None)  # opened from disk: only a new recording writes a log
         content = path.read_text(encoding="utf-8")
         if content.startswith(f"# {CONTENT['es']['transcript']}"):
             tr.lang = "es"
